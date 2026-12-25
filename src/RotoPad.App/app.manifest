@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+    <assemblyIdentity version="0.1.0.0" name="RotoPad.App" />
+
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 / Windows 11（.NET 10 仅支持 Windows 10 1809 及以上，不再声明 Win7/8/8.1） -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+
+  <!-- 必须在清单里声明 PerMonitorV2。
+       之前仅靠 OnStartup 里调用 SetProcessDpiAwareness(2) 是无效的——
+       apphost 默认清单已把进程设成 System DPI Aware（GetProcessDpiAwareness=1），
+       该调用返回 E_ACCESSDENIED 被 catch 吞掉。结果：运行中切换显示缩放（125%→100%）后，
+       WPF 窗口命中测试与系统坐标换算错位，面板按钮点不中/点到别的格子。 -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>

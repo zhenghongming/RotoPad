@@ -1,0 +1,91 @@
+<Window x:Class="RotoPad.App.Views.FloatingButtonManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        mc:Ignorable="d"
+        Title="悬浮按钮管理"
+        Width="500"
+        Height="480"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True"
+        Style="{StaticResource AppDialogWindowStyle}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0"
+                   Text="已悬浮的动作（钉在桌面的常驻按钮）"
+                   FontWeight="Bold"
+                   FontSize="{DynamicResource FontSubtitle}"
+                   Margin="0,0,0,10" />
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="ListBox">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border BorderBrush="{DynamicResource ThemeBorderBrush}"
+                                BorderThickness="0,0,0,1"
+                                Padding="6,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Image Grid.Column="0"
+                                       Width="30"
+                                       Height="30"
+                                       Margin="0,0,10,0"
+                                       Source="{Binding Icon}"
+                                       Stretch="Uniform" />
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding BoundText}"
+                                               FontSize="{DynamicResource FontCaption}"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center">
+                                    <CheckBox Content="文字"
+                                              IsChecked="{Binding ShowLabel, Mode=TwoWay}"
+                                              Margin="0,0,10,0"
+                                              VerticalAlignment="Center"
+                                              Checked="Label_Toggled"
+                                              Unchecked="Label_Toggled" />
+                                    <Button Content="{Binding BindButtonText}"
+                                            Click="Bind_Click"
+                                            Margin="0,0,6,0"
+                                            Padding="8,3" />
+                                    <Button Content="删除"
+                                            Click="Delete_Click"
+                                            Padding="8,3" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <TextBlock Grid.Row="2"
+                   FontSize="{DynamicResource FontCaption}"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   TextWrapping="Wrap"
+                   Margin="0,10,0,0">
+            提示：在快捷面板右键动作选「悬浮到桌面」，或按住 Alt 把动作拖出面板即可新增；
+            桌面悬浮按钮上中键点击可关闭，右键可编辑 / 绑定进程 / 关闭。
+        </TextBlock>
+    </Grid>
+</Window>

@@ -1,0 +1,21 @@
+# 统一换行与二进制判定，避免跨平台贡献者产生无意义的 diff 噪音
+* text=auto
+
+# Windows 脚本必须保持 CRLF，否则 cmd.exe 解析复合语句会出错
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell 脚本保持 LF
+*.sh text eol=lf
+
+# 二进制资源不做换行转换
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.zip binary
+*.exe binary
+*.dll binary
+*.pdb binary

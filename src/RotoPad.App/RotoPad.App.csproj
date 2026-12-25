@@ -1,0 +1,58 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>RotoPad.App</RootNamespace>
+    <AssemblyName>RotoPad</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <ApplicationIcon>Resources\icon.ico</ApplicationIcon>
+    <!-- PerMonitorV2 清单（必须在 exe 清单里声明，OnStartup 的 SetProcessDpiAwareness 会被 apphost 默认清单抢先而失败） -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 抑制生成非英语的卫星资源文件夹（fr/ja/de 等） -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- 保留 app.manifest 中的 PerMonitorV2（apphost 默认清单会抢先设成 System DPI Aware），不按 WFO0003 迁去 ApplicationHighDpiMode -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RotoPad.Core\RotoPad.Core.csproj" />
+    <ProjectReference Include="..\RotoPad.Storage\RotoPad.Storage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      窗口图标改为「嵌入程序集的清单资源」，发布目录不再需要 Resources\icon.ico 这个散文件
+      （AppIcon 用 GetManifestResourceStream 读取，显式 LogicalName 避免受 RootNamespace 影响）。
+      <ApplicationIcon> 仍指向同一文件，用于生成 exe 图标（编译期，不产生散文件）。
+    -->
+    <EmbeddedResource Include="Resources\icon.ico" LogicalName="RotoPad.Resources.icon.ico" />
+    <EmbeddedResource Include="Resources\Scripts\Toggle-BluetoothAudioDevice.ps1" LogicalName="RotoPad.Resources.Scripts.Toggle-BluetoothAudioDevice.ps1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.10.0" />
+    <PackageReference Include="QRCoder" Version="1.8.0" />
+  </ItemGroup>
+
+  <!--
+    单文件发布下 RotoPad.App/Core 打进 bundle，Assembly.Location 为空，Roslyn 无法
+    从内存生成元数据引用，导致 C# 脚本模块报 "Can't create a metadata reference to an
+    assembly without location"。publish 后把这两个程序集以普通 dll 复制到 exe 旁，
+    RunScriptModule.ResolveReferencePath 在单文件模式会回退读取它们做编译期引用
+    （运行时仍绑定 bundle 内程序集，不冲突）。
+  -->
+  <Target Name="CopyScriptMetadataAssemblies" AfterTargets="Publish">
+    <ItemGroup>
+      <ScriptMetadataDll Include="$(OutputPath)$(AssemblyName).dll" Condition="Exists('$(OutputPath)$(AssemblyName).dll')" />
+      <ScriptMetadataDll Include="$(OutputPath)RotoPad.Core.dll" Condition="Exists('$(OutputPath)RotoPad.Core.dll')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ScriptMetadataDll)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="脚本元数据程序集已复制到发布目录：@(ScriptMetadataDll->'%(Filename)%(Extension)', ', ')" />
+  </Target>
+
+</Project>

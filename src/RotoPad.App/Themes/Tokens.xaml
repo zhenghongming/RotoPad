@@ -1,0 +1,31 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!-- RotoPad 设计令牌：圆角与字号。
+         所有视图只引用这里的具名资源，不再散落字面量；圆角收口为 5 档 + 复合角，字号收口为 7 档整数。 -->
+
+    <!-- 圆角：Xs=4（小标签/细条） Sm=6（按钮/输入框） Md=8（卡片） Lg=12（窗口/大卡片） Pill（胶囊/圆形） -->
+    <CornerRadius x:Key="RadiusXs">4</CornerRadius>
+    <CornerRadius x:Key="RadiusSm">6</CornerRadius>
+    <CornerRadius x:Key="RadiusMd">8</CornerRadius>
+    <CornerRadius x:Key="RadiusLg">12</CornerRadius>
+    <CornerRadius x:Key="RadiusPill">999</CornerRadius>
+
+    <!-- 复合圆角（按 CornerRadius 顺序：左上,右上,右下,左下） -->
+    <CornerRadius x:Key="RadiusTopMd">8,8,0,0</CornerRadius>
+    <CornerRadius x:Key="RadiusBottomMd">0,0,8,8</CornerRadius>
+    <CornerRadius x:Key="RadiusLeftMd">8,0,0,8</CornerRadius>
+    <CornerRadius x:Key="RadiusRightMd">0,8,8,0</CornerRadius>
+    <CornerRadius x:Key="RadiusTopLg">12,12,0,0</CornerRadius>
+    <CornerRadius x:Key="RadiusBottomLg">0,0,12,12</CornerRadius>
+    <CornerRadius x:Key="RadiusBottomLeftLg">0,0,0,12</CornerRadius>
+
+    <!-- 字号：只保留整数档，避免 10.5/11.5/12.5 发虚，最小字号提升到 11 -->
+    <sys:Double x:Key="FontCaption">11</sys:Double>
+    <sys:Double x:Key="FontSmall">12</sys:Double>
+    <sys:Double x:Key="FontBody">13</sys:Double>
+    <sys:Double x:Key="FontSubtitle">14</sys:Double>
+    <sys:Double x:Key="FontTitle">16</sys:Double>
+    <sys:Double x:Key="FontHeading">18</sys:Double>
+    <sys:Double x:Key="FontDisplay">20</sys:Double>
+</ResourceDictionary>

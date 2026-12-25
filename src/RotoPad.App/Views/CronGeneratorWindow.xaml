@@ -1,0 +1,40 @@
+<Window x:Class="RotoPad.App.Views.CronGeneratorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cron 表达式生成器"
+        Width="600" Height="680"
+        MinWidth="500" MinHeight="460"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResize" ShowInTaskbar="False"
+        Style="{StaticResource AppDialogWindowStyle}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="FieldsHost" Orientation="Vertical" Margin="0,0,2,0"/>
+        </ScrollViewer>
+
+        <GroupBox Grid.Row="1" Header="表达式预览" Margin="0,8,0,0">
+            <StackPanel>
+                <TextBox x:Name="TxtExpr" IsReadOnly="True"
+                         FontFamily="Consolas, Menlo, Monaco, monospace" FontSize="{DynamicResource FontSubtitle}"
+                         Margin="0,2,0,4" TextWrapping="NoWrap"
+                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"/>
+                <TextBlock x:Name="TxtDesc" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontSmall}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                <TextBlock Text="接下来 5 次运行：" FontSize="{DynamicResource FontSmall}" FontWeight="Bold"/>
+                <TextBlock x:Name="TxtNext" FontSize="{DynamicResource FontSmall}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                <TextBlock x:Name="TxtError" Foreground="{DynamicResource DangerBrush}" FontSize="{DynamicResource FontSmall}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+        </GroupBox>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button x:Name="BtnCopy" Content="复制" Width="72" Margin="0,0,8,0" Click="BtnCopy_Click"/>
+            <Button x:Name="BtnOk" Content="确定" Width="72" Margin="0,0,8,0" IsDefault="True" Click="BtnOk_Click"/>
+            <Button x:Name="BtnCancel" Content="取消" Width="72" IsCancel="True" Click="BtnCancel_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,23 @@
+<Window x:Class="RotoPad.App.Views.HotKeyCaptureWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="设置快捷键" Width="360" Height="220" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Style="{StaticResource AppDialogWindowStyle}">
+    <StackPanel Margin="16">
+        <TextBlock Text="请按下要绑定的全局快捷键" FontSize="{DynamicResource FontBody}" Margin="0,0,0,10"/>
+        <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="{DynamicResource RadiusSm}"
+                Padding="10" Margin="0,0,0,6">
+            <TextBlock x:Name="PreviewText" Text="（未捕获）" FontSize="{DynamicResource FontHeading}" FontWeight="Bold"
+                       HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+        </Border>
+        <TextBlock x:Name="HintText" Text="提示：需至少包含一个修饰键（Ctrl / Alt / Shift / Win）" 
+                   FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,12"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="OkButton" Content="确定" Width="70" Margin="0,0,8,0" IsEnabled="False"
+                    Click="Ok_Click"/>
+            <Button x:Name="ClearButton" Content="清除" Width="70" Margin="0,0,8,0" Click="Clear_Click"/>
+            <Button Content="取消" Width="70" Click="Cancel_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

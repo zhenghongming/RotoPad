@@ -1,0 +1,48 @@
+<Window x:Class="RotoPad.App.Views.GestureTrailWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GestureTrail"
+        AllowsTransparency="True"
+        WindowStyle="None"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ShowActivated="False"
+        IsHitTestVisible="False"
+        ResizeMode="NoResize"
+        Width="10" Height="10" Left="0" Top="0"
+        WindowStartupLocation="Manual">
+    <!-- 全屏透明置顶点击穿透覆盖层：绘制鼠标手势轨迹折线并显示当前识别方向与命中动作。
+         几何由 .xaml.cs 在构造函数中按虚拟屏幕（多屏安全）覆盖；这里只描述视觉元素。 -->
+    <Canvas x:Name="TrailCanvas">
+        <Polyline x:Name="TrailLine"
+                  Stroke="{DynamicResource GestureTrailAccentBrush}"
+                  StrokeThickness="4"
+                  StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round" />
+        <Ellipse x:Name="StartDot"
+                 Width="10" Height="10"
+                 Fill="{DynamicResource GestureTrailAccentBrush}"
+                 Visibility="Collapsed" />
+        <Border x:Name="HintBox"
+                Background="{DynamicResource GestureTrailChipBackgroundBrush}"
+                BorderBrush="{DynamicResource GestureTrailAccentBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource RadiusXs}"
+                Padding="6,4"
+                Visibility="Collapsed"
+                IsHitTestVisible="False">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="HintDir"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource GestureTrailAccentBrush}"
+                           Margin="0,0,6,0"
+                           TextWrapping="NoWrap" />
+                <TextBlock x:Name="HintAction"
+                           Foreground="{DynamicResource GestureTrailTextBrush}"
+                           TextWrapping="NoWrap" />
+            </StackPanel>
+        </Border>
+    </Canvas>
+</Window>

@@ -1,0 +1,18 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 分组与动作管理：下方动作页风格预览的默认画笔（打开后立即由 ApplyPanelStyle 按当前风格覆盖）。
+         它们是“风格预览”色板而非应用界面主题色，集中放在这里供 XAML 兜底初始值。 -->
+    <SolidColorBrush x:Key="ActionAreaBgBrush" Color="#F5F6F8"/>
+    <SolidColorBrush x:Key="ActionAreaBorderBrush" Color="#E2E4E8"/>
+    <SolidColorBrush x:Key="ActionGroupBgBrush" Color="#FFFCF5"/>
+    <SolidColorBrush x:Key="ActionGroupBorderBrush" Color="#D8CFB8"/>
+    <SolidColorBrush x:Key="ActionSlotBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ActionSlotBorderBrush" Color="#E4DCC9"/>
+    <SolidColorBrush x:Key="ActionSlotHoverBgBrush" Color="#FBF2E2"/>
+    <SolidColorBrush x:Key="ActionTextPrimaryBrush" Color="#252820"/>
+    <SolidColorBrush x:Key="ActionTextSecondaryBrush" Color="#4A473E"/>
+    <SolidColorBrush x:Key="ActionTextMutedBrush" Color="#8A8677"/>
+    <SolidColorBrush x:Key="ActionTextFaintBrush" Color="#ADA99A"/>
+    <SolidColorBrush x:Key="ActionAccentBrush" Color="#B54735"/>
+    <SolidColorBrush x:Key="ActionOnAccentBrush" Color="#FFFFFF"/>
+</ResourceDictionary>

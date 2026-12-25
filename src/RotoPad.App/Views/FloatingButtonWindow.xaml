@@ -1,0 +1,75 @@
+<Window x:Class="RotoPad.App.Views.FloatingButtonWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        mc:Ignorable="d"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        SizeToContent="Height"
+        Loaded="Window_Loaded"
+        Closed="Window_Closed"
+        Title="RotoPad 悬浮按钮">
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 正方形按钮主体（圆角） -->
+        <Grid x:Name="ButtonArea"
+              Grid.Row="0"
+              Cursor="Hand"
+              PreviewMouseDown="ButtonArea_PreviewMouseDown"
+              PreviewMouseUp="ButtonArea_PreviewMouseUp"
+              PreviewMouseMove="ButtonArea_PreviewMouseMove"
+              LostMouseCapture="ButtonArea_LostMouseCapture"
+              MouseLeave="ButtonArea_MouseLeave">
+            <Border x:Name="ShapeBorder"
+                    Background="{DynamicResource BgSurfaceBrush}"
+                    CornerRadius="{DynamicResource RadiusLg}"
+                    BorderBrush="{DynamicResource ThemeBorderStrongBrush}"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="10"
+                                      ShadowDepth="2"
+                                      Opacity="0.30"
+                                      Color="{StaticResource ShadowColor}" />
+                </Border.Effect>
+            </Border>
+            <Image x:Name="IconImage"
+                   Stretch="Uniform"
+                   Margin="7"
+                   IsHitTestVisible="False" />
+            <TextBlock x:Name="FallbackText"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       FontSize="{DynamicResource FontDisplay}"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       IsHitTestVisible="False" />
+        </Grid>
+
+        <!-- 名称标签（可选） -->
+        <Border x:Name="LabelBorder"
+                Grid.Row="1"
+                Background="{DynamicResource OverlayBrush}"
+                CornerRadius="{DynamicResource RadiusXs}"
+                Padding="5,1.5"
+                Margin="0,3,0,0"
+                HorizontalAlignment="Center"
+                Visibility="Collapsed"
+                IsHitTestVisible="False">
+            <TextBlock x:Name="LabelText"
+                       FontSize="{DynamicResource FontCaption}"
+                       Foreground="{DynamicResource TooltipFgBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       MaxWidth="160" />
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,16 @@
+<Window x:Class="RotoPad.App.Views.ToastWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        IsHitTestVisible="False"
+        Title="RotoPad 通知">
+    <!-- 顶栏空白区域可拖拽见 QuickPanelWindow；本窗口纯展示，禁命中（点击穿透） -->
+    <StackPanel x:Name="ItemsHost" Orientation="Vertical" Margin="12" VerticalAlignment="Bottom"/>
+</Window>

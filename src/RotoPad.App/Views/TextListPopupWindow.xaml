@@ -1,0 +1,184 @@
+<Window x:Class="RotoPad.App.Views.TextListPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="选择文本" Width="420" MinHeight="96" MaxHeight="560"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
+        WindowStartupLocation="Manual" SizeToContent="Height"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        Deactivated="Window_Deactivated">
+    <Window.Resources>
+        <!-- 本窗口属于动作面板/轮盘/浮层体系，屏蔽全局弹框控件隐式样式，保持原有外观 -->
+        <Style TargetType="Button"/>
+        <Style TargetType="TextBox"/>
+        <Style TargetType="ComboBox"/>
+        <Style TargetType="ComboBoxItem"/>
+        <Style TargetType="CheckBox"/>
+        <Style TargetType="Slider"/>
+        <Style TargetType="ScrollBar"/>
+        <Style TargetType="ScrollViewer"/>
+        <Style TargetType="ListBox"/>
+        <Style TargetType="ListBoxItem"/>
+
+        <!-- Popup*Brush 由应用主题字典提供（LightTheme/DarkTheme 成对定义），随深浅主题切换 -->
+
+        <!-- 标题行小图标按钮：全部输入（不高亮、不吃焦点，避免影响 ↑↓ 选择） -->
+        <Style x:Key="TitleIconButton" TargetType="Button">
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="{DynamicResource RadiusXs}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PopupHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.3"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 标题行文字小按钮（「全部输入」）：比图标更直白，且一眼看出是批量 -->
+        <Style x:Key="TitleTextButton" TargetType="Button">
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="FontSize" Value="{DynamicResource FontCaption}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource PopupAccentBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PopupBorderBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{DynamicResource RadiusXs}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PopupHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RowItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="3,0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="{DynamicResource RadiusSm}" Padding="0"
+                                BorderBrush="Transparent" BorderThickness="1">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PopupHoverBrush}"/>
+                            </Trigger>
+                            <!-- 选中态必须比悬停更"重"（底色 + 强调色描边 + 行首圆点），
+                                 否则浅色主题下两者几乎同色，看不出选中了哪一项 -->
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PopupSelectedBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PopupSelectedBorderBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="RootBorder" Background="{DynamicResource PopupBgBrush}"
+            BorderBrush="{DynamicResource PopupBorderBrush}" BorderThickness="1"
+            CornerRadius="{DynamicResource RadiusLg}" SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="14,10,14,6">
+                <TextBlock DockPanel.Dock="Right" Text="Esc" FontSize="{DynamicResource FontCaption}"
+                           Foreground="{DynamicResource PopupSubTextBrush}" VerticalAlignment="Center"/>
+                <!-- 全部输入：把整个文本列表按顺序依次输入 -->
+                <Button x:Name="SendAllButton" DockPanel.Dock="Right" Margin="0,0,8,0"
+                        Content="全部输入"
+                        Style="{StaticResource TitleTextButton}"
+                        Click="SendAll_Click"
+                        ToolTip="按顺序输入列表里的全部文本"/>
+                <TextBlock x:Name="TitleText" Text="选择文本" FontSize="{DynamicResource FontBody}" FontWeight="SemiBold"
+                           Foreground="{DynamicResource PopupTextBrush}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+
+            <ListBox x:Name="ItemList" Grid.Row="1" Margin="6,0,6,0" MaxHeight="400"
+                     Background="Transparent" BorderThickness="0"
+                     SelectionMode="Extended"
+                     HorizontalContentAlignment="Stretch"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     PreviewMouseLeftButtonDown="ItemList_PreviewMouseLeftButtonDown"
+                     ItemContainerStyle="{StaticResource RowItemStyle}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <!-- 文本过长时截断显示，完整内容放在 ToolTip 里 -->
+                        <Grid Margin="6,4,8,4" ToolTip="{Binding FullText}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <!-- 选中标记圆点（未选中时占位但不显示，避免行内文字左右跳动） -->
+                            <Ellipse x:Name="SelDot" Grid.Column="0" Width="6" Height="6"
+                                     Fill="{DynamicResource PopupAccentBrush}"
+                                     VerticalAlignment="Center" Visibility="Hidden"/>
+                            <TextBlock x:Name="PreviewText" Grid.Column="1"
+                                       Text="{Binding Preview}"
+                                       FontSize="{DynamicResource FontBody}" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PopupTextBrush}"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="2" Text="{Binding Detail}"
+                                       FontSize="{DynamicResource FontCaption}" Margin="10,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource PopupSubTextBrush}"/>
+                        </Grid>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                <Setter TargetName="SelDot" Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <TextBlock x:Name="HintText" Grid.Row="2" Margin="14,7,14,9" FontSize="{DynamicResource FontCaption}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource PopupSubTextBrush}"
+                       Text="单击直接输入 · Shift/Ctrl+单击多选 · Enter 输入选中 · 右上「全部输入」"/>
+        </Grid>
+    </Border>
+</Window>

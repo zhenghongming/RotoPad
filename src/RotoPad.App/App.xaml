@@ -1,0 +1,19 @@
+<Application x:Class="RotoPad.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RotoPad.App"
+             ShutdownMode="OnExplicitShutdown">
+    <Application.Resources>
+        <!-- 弹框界面统一主题（深色 / 浅色可选）+ 统一控件样式。
+             动作面板 QuickPanelWindow、轮盘菜单 RadialMenuWindow 及面板浮层在各自窗口内屏蔽隐式样式，不受影响。
+             主题字典必须位于索引 0（UiTheme.Apply 运行时按索引替换）。 -->
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/LightTheme.xaml"/>
+                <ResourceDictionary Source="Themes/Tokens.xaml"/>
+                <ResourceDictionary Source="Themes/ArtPalette.xaml"/>
+                <ResourceDictionary Source="Themes/Controls.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

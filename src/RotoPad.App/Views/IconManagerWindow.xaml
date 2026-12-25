@@ -1,0 +1,141 @@
+<Window x:Class="RotoPad.App.Views.IconManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="图标管理"
+        Width="800" Height="598"
+        WindowStartupLocation="CenterScreen"
+        MinWidth="640" MinHeight="478"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Microsoft YaHei UI" FontSize="{DynamicResource FontSmall}"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6"
+                            GlassFrameThickness="0" CornerRadius="{StaticResource RadiusLg}"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+    <Border x:Name="FrameBorder" Background="{DynamicResource BgAppBrush}" BorderBrush="{DynamicResource ThemeBorderStrongBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="{DynamicResource RadiusTopLg}" Padding="14,8,10,6">
+            <Grid Background="Transparent">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="4" Height="16" CornerRadius="{DynamicResource RadiusXs}" Background="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="TxtWindowTitle" Text="图标管理" FontSize="{DynamicResource FontSubtitle}" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="TitleMinBtn" Content="&#xE921;" Style="{StaticResource WindowCaptionButtonStyle}" ToolTip="最小化"/>
+                    <Button x:Name="TitleMaxBtn" Content="&#xE922;" Style="{StaticResource WindowCaptionButtonStyle}" ToolTip="最大化 / 还原"/>
+                    <Button x:Name="TitleCloseBtn" Content="&#xE8BB;" Style="{StaticResource WindowCaptionCloseButtonStyle}" ToolTip="关闭"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    <Grid Grid.Row="1" Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 工具栏：左侧按钮自动换行不裁切，右侧固定搜索框 -->
+        <Border Grid.Row="0" Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}"
+                BorderThickness="1" CornerRadius="{DynamicResource RadiusMd}" Padding="8,6" Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnImport" Content="导入…" Height="26" MinWidth="62" Padding="10,0"
+                            Click="Import_Click" ToolTip="从图片、SVG 或程序（exe/dll/lnk）导入图标入库"/>
+                    <Button x:Name="BtnDelete" Content="删除" Height="26" MinWidth="54" Padding="10,0" Margin="6,0,0,0"
+                            Click="Delete_Click" ToolTip="删除选中的图标文件"/>
+                    <Button Content="复制路径" Height="26" Padding="10,0" Margin="6,0,0,0"
+                            Click="CopyPath_Click" ToolTip="复制选中图标的相对路径（可粘贴到动作图标）"/>
+                    <Button Content="刷新" Height="26" MinWidth="54" Padding="10,0" Margin="6,0,0,0"
+                            Click="Refresh_Click" ToolTip="重新扫描图标目录"/>
+                    <Border Width="1" Height="18" Background="{DynamicResource ThemeBorderBrush}" Margin="10,0,4,0" VerticalAlignment="Center"/>
+                    <Button x:Name="BtnSrcFile" Content="文件库" Height="26" MinWidth="62" Padding="10,0" Margin="4,0,0,0"
+                            Click="SrcFile_Click" ToolTip="切换到文件图标库"/>
+                    <Button x:Name="BtnSrcBuiltin" Content="内置图标" Height="26" Padding="10,0" Margin="6,0,0,0"
+                            Click="SrcBuiltin_Click" ToolTip="切换到内置矢量图标（builtin:名称）"/>
+                    <Button x:Name="BtnPick" Content="选择" Height="26" MinWidth="62" Padding="10,0" Visibility="Collapsed"
+                            Margin="8,0,0,0" Style="{StaticResource UiPrimaryButtonStyle}"
+                            Click="Pick_Click" ToolTip="把选中图标用作动作图标"/>
+                </WrapPanel>
+                <Grid Grid.Column="1" Width="176" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBox x:Name="TxtSearch" Height="26" VerticalContentAlignment="Center" Padding="26,0,8,0"
+                             TextChanged="Search_TextChanged" ToolTip="按文件名或内置名实时过滤图标"/>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="{DynamicResource FontCaption}"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               VerticalAlignment="Center" HorizontalAlignment="Left" Margin="9,0,0,0" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="TxtSearchHint" Text="搜索图标…" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource FontCaption}"
+                               VerticalAlignment="Center" HorizontalAlignment="Left" Margin="27,0,0,0" IsHitTestVisible="False"/>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 主体：图标库卡片（卡片表头 + 列表自身滚动，修复上方裁切与无法滚动） -->
+        <GroupBox Grid.Row="1" Header="图标库" Padding="8,6,8,8">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" x:Name="TxtCount" Foreground="{DynamicResource TextSecondaryBrush}"
+                           FontSize="{DynamicResource FontCaption}" Margin="2,0,0,6">
+                    <TextBlock.Text>共 0 个图标</TextBlock.Text>
+                </TextBlock>
+                <ListBox x:Name="LbIcons" SelectionMode="Single"
+                         Background="Transparent" BorderThickness="0" Padding="4,2,4,6"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         SelectionChanged="LbIcons_SelectionChanged"
+                         MouseDoubleClick="LbIcons_MouseDoubleClick">
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="删除" Click="CtxDelete_Click"/>
+                            <MenuItem Header="复制路径" Click="CtxCopyPath_Click"/>
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="Padding" Value="4"/>
+                            <Setter Property="Margin" Value="3"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Width="80" Margin="4">
+                                <Image Source="{Binding Converter={StaticResource IconPathConv}}"
+                                       Width="48" Height="48" Stretch="Uniform"
+                                       HorizontalAlignment="Center"/>
+                                <TextBlock Text="{Binding Converter={StaticResource FileNameConv}}"
+                                           FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </GroupBox>
+
+        <!-- 底部：关闭按钮固定在右侧，提示自动换行 -->
+        <DockPanel Grid.Row="2" Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="关闭" Width="76" Height="28" Click="Close_Click"/>
+            <TextBlock DockPanel.Dock="Left" x:Name="TxtHint" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontCaption}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="0,0,10,0">
+                <TextBlock.Text>可将文件（图片、SVG 或 exe/dll）直接拖入网格导入；右上角可按文件名搜索；右键图标可删除或复制路径。</TextBlock.Text>
+            </TextBlock>
+        </DockPanel>
+    </Grid>
+    </Grid>
+    </Border>
+</Window>

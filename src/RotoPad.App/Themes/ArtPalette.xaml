@@ -1,0 +1,10 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 纯装饰性图形色（鼠标手势轨迹覆盖层）：不随界面深浅主题切换，单独集中管理。 -->
+    <SolidColorBrush x:Key="GestureTrailAccentBrush" Color="#E54B35"/>
+    <SolidColorBrush x:Key="GestureTrailChipBackgroundBrush" Color="#F7F7F7"/>
+    <SolidColorBrush x:Key="GestureTrailTextBrush" Color="#333333"/>
+
+    <!-- 阴影统一基色（DropShadowEffect 用） -->
+    <Color x:Key="ShadowColor">#0F172A</Color>
+</ResourceDictionary>

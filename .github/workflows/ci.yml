@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build solution (Debug)
+        run: dotnet build RotoPad.sln -c Debug
+
+      # 测试工程是 Exe 宿主（Main 返回 int），不是测试框架工程，必须用 dotnet run 而非 dotnet test
+      - name: Run offline tests
+        run: dotnet run --project src/RotoPad.Tests/RotoPad.Tests.csproj -c Debug --no-build

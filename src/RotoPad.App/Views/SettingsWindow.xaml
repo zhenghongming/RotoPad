@@ -1,0 +1,539 @@
+<Window x:Class="RotoPad.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="RotoPad 设置"
+        Width="748" Height="600"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        ShowInTaskbar="True"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Microsoft YaHei UI" FontSize="{DynamicResource FontBody}"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="0"
+                            GlassFrameThickness="0" CornerRadius="{StaticResource RadiusLg}"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="SettingsTitleBtnStyle" TargetType="Button">
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="{DynamicResource FontCaption}"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource RadiusXs}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionCloseHoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionClosePressBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="HintIconStyle" TargetType="Border">
+            <Setter Property="Width" Value="15"/>
+            <Setter Property="Height" Value="15"/>
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusPill}"/>
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Help"/>
+        </Style>
+        <inf:NullToNoneConverter x:Key="NullToNone"/>
+        <inf:RadialTriggerButtonNameConverter x:Key="RadialTriggerBtnName"/>
+        <Style x:Key="NavItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}" CornerRadius="{DynamicResource RadiusSm}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="FrameBorder" Background="{DynamicResource BgAppBrush}" BorderBrush="{DynamicResource ThemeBorderStrongBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- 自绘标题栏（无边框圆角风格，同组合编辑器） -->
+        <Border x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="{DynamicResource RadiusTopLg}" Padding="14,8,10,6">
+            <Grid Background="Transparent">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="4" Height="16" CornerRadius="{DynamicResource RadiusXs}" Background="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
+                    <TextBlock Text="RotoPad 设置" FontSize="{DynamicResource FontSubtitle}" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Button x:Name="TitleCloseButton" Content="&#xE8BB;" HorizontalAlignment="Right"
+                        Style="{StaticResource SettingsTitleBtnStyle}" ToolTip="关闭"/>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="168"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- 左侧导航 -->
+        <Border Grid.Column="0" Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="0,0,1,0" CornerRadius="{DynamicResource RadiusBottomLeftLg}">
+            <DockPanel LastChildFill="True">
+                <TextBlock DockPanel.Dock="Top" Text="设置" FontSize="{DynamicResource FontHeading}" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="16,18,8,14"/>
+                <ListBox x:Name="NavList" DockPanel.Dock="Top" BorderThickness="0" Background="Transparent"
+                         ItemContainerStyle="{StaticResource NavItemStyle}"
+                         SelectionChanged="NavList_SelectionChanged" Margin="8,0">
+                    <ListBoxItem Tag="General"><TextBlock Text="常规" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
+                    <ListBoxItem Tag="Blacklist"><TextBlock Text="黑名单" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
+                    <ListBoxItem Tag="Context"><TextBlock Text="上下文动作页" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
+                    <ListBoxItem Tag="TextCommand"><TextBlock Text="文本指令" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
+                    <ListBoxItem Tag="Automation"><TextBlock Text="自动运行与事件触发" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
+                    <ListBoxItem Tag="Backup"><TextBlock Text="数据与备份" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
+                    <ListBoxItem Tag="Hotkeys"><TextBlock Text="热键一览" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- 右侧内容 -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="0,0,0,1" Padding="20,14">
+                <Grid>
+                    <TextBlock x:Name="TitleText" FontSize="{DynamicResource FontTitle}" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <!-- 界面色调切换（仅「常规」页显示；说明文字收进「?」提示） -->
+                    <StackPanel x:Name="ThemeSwitchPanel" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="ThemeLightBtn" Content="浅色" Width="64" Height="26" Click="ThemeLight_Click"
+                                FontSize="{DynamicResource FontCaption}" Margin="0,0,6,0"/>
+                        <Button x:Name="ThemeDarkBtn" Content="深色" Width="64" Height="26" Click="ThemeDark_Click"
+                                FontSize="{DynamicResource FontCaption}"/>
+                        <Border Style="{StaticResource HintIconStyle}" Margin="6,0,0,0" VerticalAlignment="Center"
+                                ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                            <Border.ToolTip>
+                                <ToolTip MaxWidth="340" Padding="10,8">
+                                    <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                               Text="切换后所有弹框即时生效并记忆；动作面板与轮盘菜单保持各自主题"/>
+                                </ToolTip>
+                            </Border.ToolTip>
+                            <TextBlock Text="?" FontSize="{DynamicResource FontCaption}" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="20,16">
+                <StackPanel>
+                    <!-- 常规 -->
+                    <StackPanel x:Name="SectionGeneral" Visibility="Visible">
+                        <TextBlock Text="触发方式" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="TriggerCombo" Width="220" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+
+                        <TextBlock Text="全局热键（如 Ctrl+Alt+Q）" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <TextBox Width="160" Height="24" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"
+                                     Text="{Binding Hotkey, Mode=TwoWay}" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                     ToolTip="点击「捕获」按下新组合键（需含 Ctrl / Alt / Shift / Win 之一）"/>
+                            <Button Content="捕获" Width="48" Height="24" Margin="6,0,0,0" FontSize="{DynamicResource FontCaption}"
+                                    Tag="Hotkey" Click="HotkeyCaptureBtn_Click" ToolTip="打开快捷键捕获框，按下要绑定的组合键"/>
+                            <Button Content="清除" Width="48" Height="24" Margin="6,0,0,0" FontSize="{DynamicResource FontCaption}"
+                                    Tag="Hotkey" Click="HotkeyClearBtn_Click" ToolTip="清除面板呼出全局热键"/>
+                        </StackPanel>
+
+                        <CheckBox Content="单击 Ctrl 激活面板（抬起 Ctrl 即切换面板显隐）" IsChecked="{Binding CtrlActivatePanel, Mode=TwoWay}" Margin="0,0,0,12"/>
+
+                        <TextBlock Text="中键呼出面板延迟（毫秒，按住时长）" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <TextBox Text="{Binding MiddleButtonHoldMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="120" VerticalContentAlignment="Center"/>
+                            <TextBlock Text="默认 200；范围 50–2000。短按仍作普通中键单击重放给前台窗口" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource FontCaption}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <!-- 扩展模式（两段式热键）——原先放在「分组与动作管理 → 轮盘菜单」Tab 里，
+                             容易让人误以为与轮盘菜单有关；它实际是独立的键盘两段式触发，移到设置-常规。
+                             位置键仍在动作页面板里右键动作 →「设置位置键…」设置（这里只设入口热键）。 -->
+                        <TextBlock Text="扩展模式（两段式热键）" FontWeight="Bold" Margin="0,8,0,4"/>
+                        <TextBlock Text="入口热键" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBox x:Name="ExtHotkeyText" Width="160" Height="24" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"
+                                     IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                     ToolTip="点击「捕获」按下新组合键（需含 Ctrl / Alt / Shift / Win 之一）"/>
+                            <Button x:Name="ExtHotkeyCaptureBtn" Content="捕获" Width="48" Height="24" Margin="6,0,0,0" FontSize="{DynamicResource FontCaption}" Click="ExtHotkeyCaptureBtn_Click"/>
+                            <Button x:Name="ExtHotkeyClearBtn" Content="清除" Width="48" Height="24" Margin="6,0,0,0" FontSize="{DynamicResource FontCaption}" Click="ExtHotkeyClearBtn_Click"/>
+                        </StackPanel>
+                        <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource FontCaption}" TextWrapping="Wrap" Margin="0,0,0,12"
+                                   Text="先按入口热键进入扩展模式，再按动作的「位置键」直接执行；Esc 或超时退出。位置键在动作页面板中设置：右键某个动作 →「设置位置键…」。"/>
+
+                        <!-- 上下文右键菜单 -->
+                        <TextBlock Text="上下文右键菜单（光标处竖向动作列表）" FontWeight="Bold" Margin="0,8,0,4"/>
+                        <CheckBox Content="启用" IsChecked="{Binding ContextMenuEnabled, Mode=TwoWay}" Margin="0,0,0,8"/>
+
+                        <TextBlock Text="触发方式" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="ContextMenuTriggerCombo" Width="220" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+
+                        <TextBlock Text="热键（触发方式=指定热键时生效，如 Ctrl+Alt+M）" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <TextBox Width="160" Height="24" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"
+                                     Text="{Binding ContextMenuHotkey, Mode=TwoWay}" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                     ToolTip="点击「捕获」按下新组合键（需含 Ctrl / Alt / Shift / Win 之一）"/>
+                            <Button Content="捕获" Width="48" Height="24" Margin="6,0,0,0" FontSize="{DynamicResource FontCaption}"
+                                    Tag="ContextMenuHotkey" Click="HotkeyCaptureBtn_Click" ToolTip="打开快捷键捕获框，按下要绑定的组合键"/>
+                            <Button Content="清除" Width="48" Height="24" Margin="6,0,0,0" FontSize="{DynamicResource FontCaption}"
+                                    Tag="ContextMenuHotkey" Click="HotkeyClearBtn_Click" ToolTip="清除上下文右键菜单热键"/>
+                        </StackPanel>
+
+                        <!-- 全局动作搜索启动器 -->
+                        <TextBlock Text="全局动作搜索启动器（按热键弹出，输入关键字搜索并执行任意动作）" FontWeight="Bold" Margin="0,8,0,4"/>
+                        <CheckBox Content="启用" IsChecked="{Binding LauncherEnabled, Mode=TwoWay}" Margin="0,0,0,8"/>
+                        <TextBlock Text="热键（如 Ctrl+Alt+Space）" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <TextBox Width="160" Height="24" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"
+                                     Text="{Binding LauncherHotkey, Mode=TwoWay}" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                     ToolTip="点击「捕获」按下新组合键（需含 Ctrl / Alt / Shift / Win 之一）"/>
+                            <Button Content="捕获" Width="48" Height="24" Margin="6,0,0,0" FontSize="{DynamicResource FontCaption}"
+                                    Tag="LauncherHotkey" Click="HotkeyCaptureBtn_Click" ToolTip="打开快捷键捕获框，按下要绑定的组合键"/>
+                            <Button Content="清除" Width="48" Height="24" Margin="6,0,0,0" FontSize="{DynamicResource FontCaption}"
+                                    Tag="LauncherHotkey" Click="HotkeyClearBtn_Click" ToolTip="清除动作搜索启动器热键"/>
+                        </StackPanel>
+
+                        <TextBlock Text="面板列数（4–7）" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Slider Minimum="4" Maximum="7" Width="220" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding PanelColumns, Mode=TwoWay}"/>
+                            <TextBlock Text="{Binding PanelColumns}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock Text="面板行数（4–7）" FontWeight="Bold" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Slider Minimum="4" Maximum="7" Width="220" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding PanelRows, Mode=TwoWay}"/>
+                            <TextBlock Text="{Binding PanelRows}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,12">
+                            <TextBlock.Text>
+                                <MultiBinding StringFormat="{}共 {0}×{1}={2} 个格子/分组">
+                                    <Binding Path="PanelRows"/>
+                                    <Binding Path="PanelColumns"/>
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
+
+                        <CheckBox Content="开机自启" IsChecked="{Binding StartWithWindows, Mode=TwoWay}" Margin="0,0,0,4"/>
+                    </StackPanel>
+
+                    <!-- 黑名单 -->
+                    <StackPanel x:Name="SectionBlacklist" Visibility="Collapsed">
+                        <GroupBox Header="禁用规则（在这些窗口/进程中禁用面板呼出）" Margin="0,0,0,8">
+                            <StackPanel Margin="8">
+                                <CheckBox Content="前台窗口全屏时（如游戏）自动禁用"
+                                          IsChecked="{Binding DisableInFullscreen, Mode=TwoWay}"
+                                          Margin="0,0,0,8"/>
+
+                                <ListBox ItemsSource="{Binding Blacklist}" Height="220" Margin="0,0,0,8">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="110"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding ProcessName}" FontWeight="Bold"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding WindowTitle}"
+                                                           VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <Button Grid.Column="2" Content="删除" Width="48" Margin="4,0,0,0"
+                                                        Click="Remove_Click"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBox x:Name="TxtProcess" Width="120" ToolTip="进程名（不含 .exe），可加 * 通配"
+                                             Text="进程名"/>
+                                    <TextBox x:Name="TxtTitle" Width="120" Margin="6,0,0,0" ToolTip="窗口标题包含（可空）"
+                                             Text="窗口标题(可选)"/>
+                                    <Button Content="添加" Width="56" Margin="6,0,0,0" Click="Add_Click"/>
+                                </StackPanel>
+
+                                <Button Content="添加当前前台窗口" Width="150" HorizontalAlignment="Left"
+                                        Click="AddCurrent_Click"/>
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+
+                    <!-- 上下文动作页 -->
+                    <StackPanel x:Name="SectionContext" Visibility="Collapsed">
+                        <GroupBox Header="进程 → 分组 映射规则" Margin="0,0,0,8">
+                            <StackPanel Margin="8">
+                                <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,8"
+                                           TextWrapping="Wrap">当切换到指定程序时，面板自动显示对应分组；不填分组或填"默认"则切回默认分组。进程名不含 .exe，可加 * 通配（如 code / devenv / chrome*）。</TextBlock>
+
+                                <ListBox ItemsSource="{Binding ContextPages}" Height="220" Margin="0,0,0,8">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120"/>
+                                                    <ColumnDefinition Width="120"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding ProcessName}" FontWeight="Bold"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Group, TargetNullValue=默认}"
+                                                           VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <Button Grid.Column="2" Content="删除" Width="48" Margin="4,0,0,0"
+                                                        Click="RemoveCtx_Click"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBox x:Name="TxtCtxProcess" Width="120" ToolTip="进程名（不含 .exe），可加 * 通配"
+                                             Text="进程名"/>
+                                    <ComboBox x:Name="CmbCtxGroup" Width="120" Margin="6,0,0,0"
+                                              ItemsSource="{Binding AvailableGroups}"
+                                              ToolTip="目标分组（默认 = 默认分组）"/>
+                                    <Button Content="添加" Width="56" Margin="6,0,0,0" Click="AddCtx_Click"/>
+                                </StackPanel>
+
+                                <Button Content="添加当前前台窗口" Width="160" HorizontalAlignment="Left"
+                                        Click="AddCtxCurrent_Click"/>
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+
+                    <!-- 文本指令 -->
+                    <StackPanel x:Name="SectionTextCommand" Visibility="Collapsed">
+                        <GroupBox Header="文本指令（输入「激活符+词」触发动作 · ）" Margin="0,0,0,8">
+                            <StackPanel Margin="8">
+                                <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,8" TextWrapping="Wrap">
+                                    在任意程序输入框中输入「激活符+指令词」后敲空格/回车/Tab，即自动删除已输入文字并触发对应动作。建议保留默认激活符"/"，并在英文输入法下输入指令，避免误触发。
+                                </TextBlock>
+
+                                <CheckBox Content="启用文本指令" IsChecked="{Binding TextCommandEnabled, Mode=TwoWay}" Margin="0,0,0,8"/>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="激活符：" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBox Text="{Binding ActivationChar, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             Width="40" MaxLength="1" VerticalContentAlignment="Center"/>
+                                    <TextBlock Text="（单个字符；留空=无激活符，任意词都匹配，误触发风险高）"
+                                               Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource FontCaption}" VerticalAlignment="Center"
+                                               Margin="6,0,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+
+                                <ListBox ItemsSource="{Binding TextCommands}" Height="168" Margin="0,0,0,8">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="88"/>
+                                                    <ColumnDefinition Width="64"/>
+                                                    <ColumnDefinition Width="118"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0" Text="{Binding Command, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                         VerticalContentAlignment="Center" ToolTip="指令词（不含激活符）"/>
+                                                <ComboBox Grid.Column="1" Margin="4,0,0,0"
+                                                          ItemsSource="{Binding DataContext.TriggerOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          DisplayMemberPath="Label" SelectedValuePath="Value"
+                                                          SelectedValue="{Binding Trigger, Mode=TwoWay}"/>
+                                                <ComboBox Grid.Column="2" Margin="4,0,0,0"
+                                                          ItemsSource="{Binding DataContext.AvailableActions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          SelectedValue="{Binding ActionRef, Mode=TwoWay, Converter={StaticResource NullToNone}}"
+                                                          SelectedValuePath="." ToolTip="触发的动作"/>
+                                                <Button Grid.Column="3" Content="删除" Width="44" Margin="4,0,0,0"
+                                                        Click="RemoveCmd_Click"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBox x:Name="TxtCmd" Width="88" VerticalContentAlignment="Center"
+                                             Text="指令词" ToolTip="指令词（不含激活符，如 date）"/>
+                                    <ComboBox x:Name="CmbCmdAction" Width="118" Margin="6,0,0,0"
+                                              ToolTip="触发此指令的动作"/>
+                                    <Button Content="添加" Width="56" Margin="6,0,0,0" Click="AddCmd_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+
+                    <!-- 自动运行与事件触发（内嵌 TabControl） -->
+                    <StackPanel x:Name="SectionAutomation" Visibility="Collapsed">
+                        <TabControl Height="388">
+                            <TabItem Header="自动运行">
+                                <Grid Margin="8">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <ListBox x:Name="LbAuto" Grid.Row="0" ItemsSource="{Binding AutoRuns}" Margin="0,0,0,8">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox Grid.Column="0" IsChecked="{Binding Enabled, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Converter={StaticResource AutoRunSummaryConv}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <StackPanel Grid.Row="1" Orientation="Horizontal">
+                                        <Button Content="新增" Width="64" Click="AddAuto_Click"/>
+                                        <Button Content="编辑" Width="64" Margin="6,0,0,0" Click="EditAuto_Click"/>
+                                        <Button Content="删除" Width="64" Margin="6,0,0,0" Click="DelAuto_Click"/>
+                                        <Button Content="上移" Width="64" Margin="6,0,0,0" Click="UpAuto_Click"/>
+                                        <Button Content="下移" Width="64" Margin="6,0,0,0" Click="DownAuto_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                            </TabItem>
+
+                            <TabItem Header="事件触发">
+                                <Grid Margin="8">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <ListBox x:Name="LbTrigger" Grid.Row="0" ItemsSource="{Binding EventTriggers}" Margin="0,0,0,8">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox Grid.Column="0" IsChecked="{Binding Enabled, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Converter={StaticResource TriggerSummaryConv}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <StackPanel Grid.Row="1" Orientation="Horizontal">
+                                        <Button Content="新增" Width="64" Click="AddTrigger_Click"/>
+                                        <Button Content="编辑" Width="64" Margin="6,0,0,0" Click="EditTrigger_Click"/>
+                                        <Button Content="删除" Width="64" Margin="6,0,0,0" Click="DelTrigger_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                            </TabItem>
+                        </TabControl>
+                    </StackPanel>
+
+                    <!-- 数据与备份 -->
+                    <StackPanel x:Name="SectionBackup" Visibility="Collapsed">
+                        <TextBlock Text="开启「启用自动备份」后，保存设置或动作时会自动把 Data 目录（config.json、动作页、图标）快照到 Data/backups/时间戳 文件夹，防止误删/误改导致全部丢失。两份快照之间至少间隔 5 分钟，期间的修改会在间隔期满后自动补拍一份；最多保留设定的份数，超出时优先删时间上最接近的那份，所以越早的备份间隔越大。也可点下方按钮立即手动备份一次。"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,12"/>
+                        <CheckBox Content="启用自动备份" IsChecked="{Binding EnableAutoBackup, Mode=TwoWay}" Margin="0,0,0,10"/>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="最大保留份数" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox Grid.Column="1" Text="{Binding MaxBackups, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="80" Height="24" VerticalContentAlignment="Center"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <Button Content="立即备份一次" Width="110" Height="28" Click="BackupNow_Click"/>
+                            <TextBlock x:Name="BackupStatus" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource SuccessBrush}" FontSize="{DynamicResource FontSmall}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 热键一览：展示全部全局热键 + 内部冲突高亮 + 重映射入口 -->
+                    <StackPanel x:Name="SectionHotkeys" Visibility="Collapsed">
+                        <TextBlock Text="这里列出 RotoPad 当前全部全局热键。若两个热键指向同一物理键（如 Ctrl+Alt+Q 与 Alt+Ctrl+Q），将被标记为冲突——其中一个无法注册，请点「修改」改键。系统/其它程序占用的键会在保存后于日志中提示。"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,12"/>
+                        <ListBox ItemsSource="{Binding HotkeyRows}" BorderThickness="1" BorderBrush="{DynamicResource ThemeBorderBrush}" MaxHeight="360">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="6,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="200"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <Border Grid.Column="1" Background="{DynamicResource BgSubtleBrush}" CornerRadius="{DynamicResource RadiusXs}" Padding="6,2" Margin="4,0" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding DisplayCombo, TargetNullValue=未绑定}" FontFamily="Consolas" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" Margin="4,0,0,0" TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                                                    <Setter Property="Text" Value="正常"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsConflict}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                            <Setter Property="Text" Value="{Binding ConflictWith, StringFormat=冲突：与 {0} 重复}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Button Grid.Column="3" Content="修改" Width="56" Height="24" Margin="8,0,0,0"
+                                                Click="EditHotkey_Click" IsEnabled="{Binding CanEdit}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12">
+                <Button Content="取消" Width="72" Margin="0,0,8,0" Click="Cancel_Click"/>
+                <Button Content="保存" Width="72" Click="Save_Click"/>
+            </StackPanel>
+        </Grid>
+        </Grid>
+    </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,56 @@
+<Window x:Class="RotoPad.App.Views.RadialActionPicker"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+        Title="选择轮盘动作"
+        Width="320" Height="420"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        Style="{StaticResource AppDialogWindowStyle}">
+    <Window.Resources>
+        <inf:ActionIconConverter x:Key="ActionIcon"/>
+        <inf:ActionHasIconConverter x:Key="ActionHasIcon"/>
+        <inf:FirstCharConverter x:Key="FirstChar"/>
+    </Window.Resources>
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="PickerPromptText" Grid.Row="0" Text="选择一个动作分配到该位置（或清空）：" FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+
+        <ListBox x:Name="ActionList" Grid.Row="1" SelectionChanged="ActionList_SelectionChanged" MouseDoubleClick="ActionList_MouseDoubleClick">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid Margin="2" Opacity="{Binding RowOpacity}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0" Width="22" Height="22" VerticalAlignment="Center">
+                            <Image Source="{Binding Action, Converter={StaticResource ActionIcon}}" Width="22" Height="22" Stretch="Uniform"
+                                   Visibility="{Binding Action, Converter={StaticResource ActionHasIcon}}"/>
+                            <Border Background="{DynamicResource AccentBrush}" CornerRadius="{DynamicResource RadiusPill}" Visibility="{Binding Action, Converter={StaticResource ActionHasIcon}, ConverterParameter=inverse}">
+                                <TextBlock Text="{Binding Name, Converter={StaticResource FirstChar}}" Foreground="{DynamicResource AccentForegroundBrush}"
+                                           FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="8,0,6,0"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="2" Text="{Binding TagText}" Visibility="{Binding TagVisibility}"
+                                   FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"/>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="清空此位置" Width="90" Height="28" Margin="0,0,8,0" Click="Clear_Click"/>
+            <Button Content="取消" Width="72" Height="28" Margin="0,0,8,0" Click="Cancel_Click"/>
+            <Button x:Name="OkButton" Content="确定" Width="72" Height="28" Click="Ok_Click" IsDefault="True"/>
+        </StackPanel>
+    </Grid>
+</Window>

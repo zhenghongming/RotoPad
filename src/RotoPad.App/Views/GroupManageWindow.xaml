@@ -1,0 +1,731 @@
+<Window x:Class="RotoPad.App.Views.GroupManageWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="分组与动作管理" Width="1120" Height="820"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
+        ShowInTaskbar="True" MinWidth="900" MinHeight="600"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        TextOptions.TextFormattingMode="Display"
+        RenderOptions.ClearTypeHint="Enabled">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6"
+                            GlassFrameThickness="0" CornerRadius="{StaticResource RadiusLg}"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/RotoPad;component/Themes/ActionPaletteDefaults.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+        <inf:FirstCharConverter x:Key="FirstChar"/>
+        <inf:ActionIconConverter x:Key="ActionIcon"/>
+        <inf:ActionHasIconConverter x:Key="ActionHasIcon"/>
+        <inf:HotkeyDisplayConverter x:Key="HotkeyDisplay"/>
+        <inf:StringVisibilityConverter x:Key="StringVis"/>
+        <inf:BoolVisibilityConverter x:Key="BoolVis"/>
+        <inf:BoolVisibilityConverter x:Key="BoolVisInv" Inverse="True"/>
+        <inf:ColumnWidthConverter x:Key="ColWidthConv"/>
+
+        <!-- 下方动作页预览画笔初始值见 Themes/ActionPaletteDefaults.xaml，运行时由 ApplyPanelStyle 覆盖 -->
+
+
+        <!-- 分组内动作按钮样式 -->
+        <Style x:Key="MgmtSlotButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource ActionSlotBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ActionSlotBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{DynamicResource RadiusXs}" Padding="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ActionSlotHoverBgBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource ActionAccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ActionSlotHoverBgBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 分组卡片标题行「更多」按钮——透明幽灵按钮，颜色随所选动作页风格（Action* 画笔）变化，
+             不再使用浅色主题的白色实体按钮（在深海辉光等深色卡片上突兀不协调） -->
+        <Style x:Key="GroupMenuButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="{DynamicResource ActionTextSecondaryBrush}"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="{DynamicResource FontCaption}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{DynamicResource RadiusSm}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ActionSlotHoverBgBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource ActionGroupBorderBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ActionTextPrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ActionSlotBgBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ActionTextPrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 提示图标（「?」圆形小徽标，鼠标移上显示说明 ToolTip；用于收纳各区域说明文字） -->
+        <Style x:Key="HintIconStyle" TargetType="Border">
+            <Setter Property="Width" Value="15"/>
+            <Setter Property="Height" Value="15"/>
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusPill}"/>
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Help"/>
+        </Style>
+
+        <!-- 无边框圆角窗体标题栏按钮（同组合编辑器 / 系统标题栏风格） -->
+        <Style x:Key="GmTitleBtnStyle" TargetType="Button">
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="{DynamicResource FontCaption}"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource RadiusXs}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgActiveBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="GmTitleCloseBtnStyle" TargetType="Button" BasedOn="{StaticResource GmTitleBtnStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource RadiusXs}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionCloseHoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CaptionClosePressBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Border x:Name="FrameBorder" Background="{DynamicResource BgAppBrush}" BorderBrush="{DynamicResource ThemeBorderStrongBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- 自绘标题栏：拖动 / 双击最大化还原 / 窗口按钮 -->
+        <Border x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="{DynamicResource RadiusTopLg}" Padding="14,6,10,4">
+            <Grid Background="Transparent">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="4" Height="16" CornerRadius="{DynamicResource RadiusXs}" Background="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
+                    <TextBlock Text="分组与动作管理" FontSize="{DynamicResource FontSubtitle}" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="GmMinBtn" Content="&#xE921;" Style="{StaticResource GmTitleBtnStyle}" ToolTip="最小化"/>
+                    <Button x:Name="GmMaxBtn" Content="&#xE922;" Style="{StaticResource GmTitleBtnStyle}" ToolTip="最大化 / 还原"/>
+                    <Button x:Name="GmCloseBtn" Content="&#xE8BB;" Style="{StaticResource GmTitleCloseBtnStyle}" ToolTip="关闭"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 外层容器：垂直布局 —— 上方分组网格，下方轮盘编辑 -->
+        <Grid x:Name="MainContentGrid" Grid.Row="1" Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>   <!-- 动作页头部：标题 + 提示 + 管理按钮 -->
+            <RowDefinition x:Name="ActionPagesRow" Height="45*" MinHeight="140"/>   <!-- 分组网格区域（动作页，可与下方拖动调整比例） -->
+            <RowDefinition Height="Auto"/>   <!-- 可拖动分隔条 -->
+            <RowDefinition x:Name="RadialEditorRow" Height="55*" MinHeight="190"/>   <!-- 轮盘编辑区域（可与上方拖动调整比例） -->
+            <RowDefinition Height="Auto"/>   <!-- 底部操作栏（保存/取消） -->
+        </Grid.RowDefinitions>
+
+        <!-- ===== 动作页头部（合并为单行；说明文字收进标题旁「?」提示；下面一行控件放前面） ===== -->
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 左：标题 + 提示图标（悬停显示原两行说明） -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="动作页" FontWeight="SemiBold" FontSize="{DynamicResource FontSubtitle}"
+                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                <Border Style="{StaticResource HintIconStyle}" Margin="6,0,0,0" VerticalAlignment="Center"
+                        ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                    <Border.ToolTip>
+                        <ToolTip MaxWidth="360" Padding="10,8">
+                            <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                       Text="此区域的编辑即时生效，无需点击下方“保存”（保存仅作用于下方轮盘与手势设置）。轮盘扇区可直接拖拽调换：拖到已有动作的位置则互换，拖到空位则移入。"/>
+                        </ToolTip>
+                    </Border.ToolTip>
+                    <TextBlock Text="?" FontSize="{DynamicResource FontCaption}" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </StackPanel>
+
+            <TextBlock Grid.Column="1" Text="" Margin="0"/>
+
+            <!-- 右：单行控件区（下方外观行在前，上排管理按钮在后；重载只保留图标并紧跟动作页风格） -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="面板透明度" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                <Slider x:Name="SliderAppearanceOpacity" Minimum="0.4" Maximum="1" TickFrequency="0.05"
+                        Width="70" Margin="6,0,0,0" VerticalAlignment="Center"
+                        ToolTip="中键呼出的动作面板不透明度（40%–100%）"/>
+                <TextBlock x:Name="TxtAppearanceOpacityPct" Text="95%" FontSize="{DynamicResource FontCaption}" Margin="4,0,0,0"
+                           MinWidth="26" VerticalAlignment="Center"/>
+                <TextBlock Text="动作页风格" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                           Margin="10,0,0,0"/>
+                <ComboBox x:Name="PanelStyleCombo" Width="138" Height="22" FontSize="{DynamicResource FontCaption}"
+                          Margin="6,0,0,0" VerticalContentAlignment="Center"
+                          ToolTip="动作面板风格：与轮盘风格一一对应（含背景渐变），切换后下方动作页即时预览"/>
+                <Button Content="↻" Width="24" Height="22" Margin="4,0,0,0" FontSize="{DynamicResource FontSmall}" Padding="0"
+                        Style="{StaticResource TinyButtonStyle}" Click="ReloadStyles_Click"
+                        ToolTip="重载风格配置：重新读取 Data\styles.json（手工改完风格配置后点这里，无需重启）"/>
+                <Button Content="🖼 图标管理" Height="22" Margin="8,0,0,0" FontSize="{DynamicResource FontCaption}" Padding="6,0"
+                        Style="{StaticResource TinyButtonStyle}" Click="PanelIconManager_Click"
+                        ToolTip="打开图标库：导入 / 删除 / 重命名自定义图标"/>
+                <Button Content="📚 示例动作库" Height="26" Margin="12,0,0,0" Click="OpenTemplateGallery_Click"
+                        Style="{StaticResource UiSoftButtonStyle}"/>
+                <Button Content="＋ 添加动作页" Height="26" Margin="6,0,0,0" Click="AddGroup_Click"
+                        Style="{StaticResource UiSoftButtonStyle}"/>
+                <Button Content="🗑 回收站" Height="26" Margin="6,0,0,0" Click="RecycleBin_Click"
+                        Style="{StaticResource TinyButtonStyle}"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ===== 分组网格区域：每张「动作页」卡片各自套用风格（含径向渐变），见 ApplyPanelStyle ===== -->
+        <Border x:Name="ActionPagesBorder" Grid.Row="1" Background="{DynamicResource BgSubtleBrush}"
+                BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                CornerRadius="{DynamicResource RadiusLg}" Padding="6" ClipToBounds="True">
+        <!-- 动作页区域横向滚动条改用统一 6px 细滚动条（同轮盘菜单设置）；
+             行数较多或上方区域被拖小时由代码对 GroupGridsHost 等比缩放（见 UpdateActionPageScale），
+             仍放不下时才出现纵向滚动条兜底。 -->
+        <ScrollViewer x:Name="ActionPagesScroll" Style="{StaticResource ThinScrollViewerStyle}"
+                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="GroupGridsHost" ItemsSource="{Binding GroupPages}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource ActionGroupBgBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="8,6"
+                                BorderBrush="{DynamicResource ActionGroupBorderBrush}" BorderThickness="1" Margin="0,0,8,0"
+                                MinWidth="{Binding Columns, Converter={StaticResource ColWidthConv}}"
+                                TextElement.Foreground="{DynamicResource ActionTextPrimaryBrush}"
+                                Tag="{Binding}">
+                            <DockPanel>
+                                <!-- 分组标题行：名称 + 显影勾选 + 更多菜单 -->
+                                <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="{DynamicResource FontCaption}"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource ActionTextSecondaryBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsShown}" Value="False">
+                                                            <Setter Property="Foreground" Value="{DynamicResource ActionTextFaintBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="已隐藏" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource WarningBrush}" Margin="4,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   Visibility="{Binding IsShown, Converter={StaticResource BoolVisInv}}"/>
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="1" Content="显示" FontSize="{DynamicResource FontCaption}" Margin="0,0,4,0"
+                                              VerticalAlignment="Center" Cursor="Hand"
+                                              Foreground="{DynamicResource ActionTextPrimaryBrush}"
+                                              IsChecked="{Binding IsShown, Mode=TwoWay}"
+                                              Checked="GroupShown_Changed" Unchecked="GroupShown_Changed"
+                                              Visibility="{Binding GroupNameInternal, Converter={StaticResource StringVis}}">
+                                        <CheckBox.ToolTip>
+                                            <ToolTip MaxWidth="340" Padding="10,8">
+                                                <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                                           Text="取消勾选后本页不在中键呼出的动作面板中显示（分组标签与滚轮切换都会跳过），但仍可在此窗口中正常编辑；适合放置自动运行的动作，避免占用面板格子。"/>
+                                            </ToolTip>
+                                        </CheckBox.ToolTip>
+                                    </CheckBox>
+                                    <Button Grid.Column="2" Content="&#xE712;"
+                                            Click="GroupMenu_Click" Tag="{Binding}"
+                                            Style="{StaticResource GroupMenuButtonStyle}"
+                                            ToolTip="更多操作：重命名 / 删除此页"
+                                            Visibility="{Binding GroupNameInternal, Converter={StaticResource StringVis}}"
+                                            VerticalAlignment="Center" Margin="2,0,0,0"/>
+                                </Grid>
+
+                                <!-- 动作网格 -->
+                                <ItemsControl ItemsSource="{Binding Slots}"
+                                              AllowDrop="True"
+                                              DragOver="PageGrid_DragOver"
+                                              Drop="PageGrid_Drop">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Rows="{Binding Rows}" Columns="{Binding Columns}"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Tag="{Binding}" Width="64" Height="62" Margin="1"
+                                                    Style="{StaticResource MgmtSlotButtonStyle}"
+                                                    PreviewMouseLeftButtonDown="MgmtSlot_PreviewMouseDown"
+                                                    PreviewMouseMove="MgmtSlot_PreviewMouseMove"
+                                                    PreviewMouseUp="MgmtSlot_PreviewMouseUp"
+                                                    LostMouseCapture="MgmtSlot_LostMouseCapture"
+                                                    Click="MgmtSlot_Click"
+                                                    ContextMenuOpening="MgmtSlot_ContextMenuOpening">
+
+                                                <Grid>
+                                                    <!-- 空格：+ 占位符 -->
+                                                    <Grid Visibility="{Binding HasAction, Converter={StaticResource BoolVisInv}}">
+                                                        <Border Background="{DynamicResource ActionSlotBorderBrush}" CornerRadius="{DynamicResource RadiusPill}"
+                                                                Width="24" Height="24" Opacity="0.7"
+                                                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <TextBlock Text="+" FontSize="{DynamicResource FontTitle}" FontWeight="Bold"
+                                                                       Foreground="{DynamicResource ActionTextFaintBrush}"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                    </Grid>
+
+                                                    <!-- 有动作：图标 + 名称 -->
+                                                    <StackPanel Visibility="{Binding HasAction, Converter={StaticResource BoolVis}}"
+                                                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <Grid Width="24" Height="24" Margin="0,0,0,1">
+                                                            <Image Source="{Binding Action, Converter={StaticResource ActionIcon}}"
+                                                                   Width="24" Height="24" Stretch="Uniform"
+                                                                   Visibility="{Binding Action, Converter={StaticResource ActionHasIcon}}"/>
+                                                            <Border Background="{DynamicResource ActionAccentBrush}" CornerRadius="{DynamicResource RadiusSm}"
+                                                                    Visibility="{Binding Action, Converter={StaticResource ActionHasIcon}, ConverterParameter=inverse}">
+                                                                <TextBlock Text="{Binding Name, Converter={StaticResource FirstChar}}"
+                                                                           Foreground="{DynamicResource ActionOnAccentBrush}" FontSize="{DynamicResource FontCaption}" FontWeight="Bold"
+                                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                           TextOptions.TextFormattingMode="Display"/>
+                                                            </Border>
+                                                        </Grid>
+                                                        <TextBlock Text="{Binding DisplayName}" FontSize="{DynamicResource FontCaption}"
+                                                                   MaxWidth="56" TextTrimming="CharacterEllipsis"
+                                                                   HorizontalAlignment="Center" TextAlignment="Center"
+                                                                   Foreground="{DynamicResource ActionTextPrimaryBrush}"
+                                                                   TextOptions.TextFormattingMode="Display"
+                                                                   RenderOptions.ClearTypeHint="Enabled"
+                                                                   SnapsToDevicePixels="True"/>
+                                                    </StackPanel>
+
+                                                    <!-- 已设置快捷键 / 位置键：右上角小标识（不显示完整键位，悬停看提示）。
+                                                         整组绑定 HasAction：空格子 Action 为 null 时 Binding 取不到值会保持默认 Visible，
+                                                         必须用 HasAction 兜底隐藏，否则空白格也会冒出圆点。 -->
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                                Margin="0,-1,-1,0"
+                                                                Visibility="{Binding HasAction, Converter={StaticResource BoolVis}}">
+                                                        <Border Width="7" Height="7" CornerRadius="4"
+                                                                VerticalAlignment="Top" Margin="0,1,0,0"
+                                                                Background="{DynamicResource ActionAccentBrush}"
+                                                                Visibility="{Binding Action.Hotkey, Converter={StaticResource StringVis}}"
+                                                                ToolTip="{Binding Action.Hotkey, StringFormat='已设置快捷键：{0}'}"/>
+                                                        <TextBlock Text="{Binding Action.PositionKey, Converter={StaticResource HotkeyDisplay}}"
+                                                                   FontSize="{DynamicResource FontCaption}" FontWeight="Bold"
+                                                                   Foreground="{DynamicResource ActionAccentBrush}"
+                                                                   VerticalAlignment="Top" Margin="2,0,0,0"
+                                                                   Visibility="{Binding Action.PositionKey, Converter={StaticResource StringVis}}"
+                                                                   ToolTip="{Binding Action.PositionKey, Converter={StaticResource HotkeyDisplay}, StringFormat='已设置位置键：{0}'}"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        </Border>
+
+        <!-- 可拖动分隔条：上下拖动调整「动作页 / 轮盘编辑区」高度比例（鼠标悬停变上下箭头）。
+             ★ GridSplitter 必须是 MainContentGrid 的直接子元素，否则它找不到带 RowDefinitions 的父 Grid 而不生效 -->
+        <Border Grid.Row="2" Height="1" Background="{DynamicResource ThemeBorderBrush}" VerticalAlignment="Center"
+                IsHitTestVisible="False"/>
+        <GridSplitter Grid.Row="2" Height="10" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                      ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                      Background="Transparent" ShowsPreview="False" Focusable="False"
+                      ToolTipService.InitialShowDelay="400" ToolTipService.ShowDuration="8000">
+            <GridSplitter.ToolTip>
+                <ToolTip Content="上下拖动可调整上方动作页与下方轮盘编辑区的高度"/>
+            </GridSplitter.ToolTip>
+        </GridSplitter>
+
+        <!-- ===== 轮盘菜单编辑区域（画布 + 基本设置 + 右侧轮盘外观窄列） ===== -->
+        <Grid Grid.Row="3" Margin="0,0,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="284"/>
+                <ColumnDefinition Width="180"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 左列：轮盘可视化画布（扇形分区风格，无边框无背景）
+                 画布保持 400 逻辑坐标，由代码按可用区域计算适应缩放（RadialPreviewHost_SizeChanged），
+                 再叠加用户缩放/平移：滚轮以光标为中心缩放、左键拖空白处平移、双击空白或点「适应」复位；
+                 右上「?」与右下缩放条不参与变换。 -->
+            <Border Grid.Column="0" Background="Transparent" CornerRadius="{DynamicResource RadiusMd}"
+                    Margin="0,0,10,0" Padding="4,0">
+                <Grid x:Name="RadialPreviewHost" Background="Transparent" ClipToBounds="True"
+                      SizeChanged="RadialPreviewHost_SizeChanged"
+                      PreviewMouseWheel="RadialPreviewHost_PreviewMouseWheel"
+                      PreviewMouseLeftButtonDown="RadialPreviewHost_PreviewMouseLeftButtonDown"
+                      PreviewMouseMove="RadialPreviewHost_PreviewMouseMove"
+                      PreviewMouseLeftButtonUp="RadialPreviewHost_PreviewMouseLeftButtonUp"
+                      LostMouseCapture="RadialPreviewHost_LostMouseCapture">
+                    <Canvas x:Name="RadialEditorCanvas" Width="400" Height="400"
+                            Background="Transparent"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            RenderTransformOrigin="0.5,0.5"
+                            AllowDrop="True" Drop="RadialCanvas_DragOver" DragOver="RadialCanvas_DragOver">
+                        <Canvas.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="RadialPreviewScale"/>
+                                <TranslateTransform x:Name="RadialPreviewPan"/>
+                            </TransformGroup>
+                        </Canvas.RenderTransform>
+                    </Canvas>
+                    <Border x:Name="RadialPreviewHint" Style="{StaticResource HintIconStyle}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,2,2,0" ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                        <Border.ToolTip>
+                            <ToolTip MaxWidth="340" Padding="10,8">
+                                <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="18" TextWrapping="Wrap">
+                                    <Run Text="点击扇区分配/更改动作"/>
+                                    <LineBreak/>
+                                    <Run Text="• 从上方动作页拖拽动作到扇形区域"/>
+                                    <LineBreak/>
+                                    <Run Text="• 拖拽扇区可与已有动作互换，拖到空位则移入"/>
+                                    <LineBreak/>
+                                    <Run Text="• 右键已绑定动作的扇区可配置子动作（最多 7 项）"/>
+                                    <LineBreak/>
+                                    <Run Text="• 滚轮缩放预览，放大后拖空白处平移，双击空白处复位"/>
+                                </TextBlock>
+                            </ToolTip>
+                        </Border.ToolTip>
+                        <TextBlock Text="?" FontSize="{DynamicResource FontCaption}" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <!-- 缩放/复位条（鼠标操作：点击或滚轮；不随画布缩放平移） -->
+                    <Border x:Name="RadialZoomBar" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Margin="0,0,4,2" Padding="2" CornerRadius="{DynamicResource RadiusSm}"
+                            Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}"
+                            BorderThickness="1" Opacity="0.92"
+                            ToolTipService.InitialShowDelay="300">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="－" Width="22" Height="20" Padding="0" FontSize="{DynamicResource FontSmall}"
+                                    Style="{StaticResource TinyButtonStyle}" Click="RadialZoomOut_Click"
+                                    ToolTip="缩小轮盘预览（也可在预览区滚动鼠标滚轮）"/>
+                            <TextBlock x:Name="TxtRadialZoom" Text="100%" MinWidth="40" TextAlignment="Center"
+                                       FontSize="{DynamicResource FontCaption}" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <Button Content="＋" Width="22" Height="20" Padding="0" FontSize="{DynamicResource FontSmall}"
+                                    Style="{StaticResource TinyButtonStyle}" Click="RadialZoomIn_Click"
+                                    ToolTip="放大轮盘预览（也可在预览区滚动鼠标滚轮）"/>
+                            <Button Content="适应" Height="20" Padding="6,0" FontSize="{DynamicResource FontCaption}"
+                                    Style="{StaticResource TinyButtonStyle}" Click="RadialZoomReset_Click"
+                                    ToolTip="恢复适应窗口并居中（双击预览区空白处同效）"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- 中列：轮盘设置 / 手势操作（Tab 切换） -->
+            <Border Grid.Column="1" Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusMd}"
+                    Padding="0" Margin="0" VerticalAlignment="Stretch">
+                <TabControl x:Name="SettingsTabControl" BorderThickness="0" Background="Transparent"
+                            Padding="8,6,8,0">
+                    <!-- Tab 1：轮盘菜单（内容较高，超出可视高度时显示细滚动条） -->
+                    <TabItem Header="轮盘菜单" FontSize="{DynamicResource FontSmall}" FontWeight="SemiBold" Padding="12,6">
+                        <ScrollViewer Style="{StaticResource ThinScrollViewerStyle}"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      Margin="0,0,2,0">
+                            <StackPanel Margin="8,8,8,4">
+                            <CheckBox x:Name="RadialEnabledCheck" Content="启用轮盘菜单" FontSize="{DynamicResource FontCaption}"
+                                      FontWeight="SemiBold" Margin="0,0,0,8"/>
+
+                            <!-- 触发键/热键/尺寸超时各自压成一行，减少纵向空间占用 -->
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="触发鼠标键" Width="62" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"/>
+                                <ComboBox x:Name="RadialTriggerCombo" Width="176" Height="24"
+                                          VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"/>
+                            </StackPanel>
+
+                            <!-- 全局热键改为与设置页一致的「输入框 + 捕获 + 清除」组合（捕获打开 HotKeyCaptureWindow） -->
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="全局热键" Width="62" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"/>
+                                <TextBox x:Name="RadialHotkeyText" Width="92" Height="22" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"
+                                         IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                         ToolTip="点击「捕获」按下新组合键（需含 Ctrl / Alt / Shift / Win 之一）"/>
+                                <Button x:Name="RadialHotkeyCaptureBtn" Content="捕获" Width="40" Height="22" Margin="4,0,0,0"
+                                        FontSize="{DynamicResource FontCaption}" Padding="0" Style="{StaticResource TinyButtonStyle}"
+                                        Click="RadialHotkeyCapture_Click" ToolTip="打开快捷键捕获框，按下要绑定的组合键"/>
+                                <Button x:Name="RadialHotkeyClearBtn" Content="清除" Width="40" Height="22" Margin="4,0,0,0"
+                                        FontSize="{DynamicResource FontCaption}" Padding="0" Style="{StaticResource TinyButtonStyle}"
+                                        Click="RadialHotkeyClear_Click" ToolTip="清除轮盘菜单全局热键"/>
+                            </StackPanel>
+
+                            <Separator Margin="0,4,0,6"/>
+
+                            <!-- 扩展模式入口热键已移到「设置 → 常规」（与轮盘菜单无关，避免误解）；
+                                 这里不再提供该设置。动作位置键在动作页面板中右键动作 →「设置位置键…」。 -->
+
+                            <!-- 尺寸 + 超时合并为一行（轮盘尺寸 [480]  超时取消(ms) [20000]） -->
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="轮盘尺寸" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBox x:Name="RadialSizeText" Width="44" Height="22" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"/>
+                                <TextBlock Text="超时取消(ms)" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" Margin="10,0,4,0"/>
+                                <TextBox x:Name="RadialTimeoutText" Width="60" Height="22" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"/>
+                            </StackPanel>
+
+                            <CheckBox x:Name="RadialOuter16Check" Content="外圈显示更多动作" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,4"
+                                      ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                                <CheckBox.ToolTip>
+                                    <ToolTip MaxWidth="340" Padding="10,8">
+                                        <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                                   Text="勾选：内三圈/动作层 8+16+24；不勾选：8+8+8（未开第三圈时为 8+8 / 8+16）。&#10;内三圈也可选 8+8+8：不勾选本项且开启第三圈；最外扩展圈固定 8 方向、运行时不可见，不参与变化。"/>
+                                    </ToolTip>
+                                </CheckBox.ToolTip>
+                            </CheckBox>
+                            <CheckBox x:Name="RadialThirdRingCheck" Content="内侧增加第三圈（默认关闭，8或24格）" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,4"
+                                      ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                                <CheckBox.ToolTip>
+                                    <ToolTip MaxWidth="340" Padding="10,8">
+                                        <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                                   Text="在内圈/外圈与最外扩展圈之间增加动作第三圈（默认不启用）。&#10;开启后 8 或 24 格：配合「外圈显示更多动作」形成 8+8+8 / 8+16+24。&#10;最外扩展圈固定 8 方向、运行时不可见，不受影响。"/>
+                                    </ToolTip>
+                                </CheckBox.ToolTip>
+                            </CheckBox>
+                            <CheckBox x:Name="RadialOuterTextCheck" Content="文字显示在外层较宽处（超出截断）" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,4"
+                                      ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                                <CheckBox.ToolTip>
+                                    <ToolTip MaxWidth="340" Padding="10,8">
+                                        <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                                   Text="弹出轮盘的动作文字布局与左侧预览一致：&#10;图标在内侧，文字在扇区外层较宽处并沿切线排列；&#10;使用固定清晰字号，超出可用宽度即省略号截断。&#10;取消勾选则用旧版（文字水平放在图标下方）。"/>
+                                    </ToolTip>
+                                </CheckBox.ToolTip>
+                            </CheckBox>
+                            <CheckBox x:Name="RadialHideLabelCheck" Content="有图标时隐藏文字" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,4"
+                                      ToolTip="动作有图标时扇区不再显示名称文字（鼠标移上/选中时中心 hub 仍显示名称）"/>
+                            <CheckBox x:Name="RadialConstrainCheck" Content="限定在屏幕范围内" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,4"
+                                      ToolTip="轮盘中心被屏幕边界夹紧，确保轮盘本体不超出当前显示器的可用工作区（不覆盖任务栏）"/>
+                            <CheckBox x:Name="RadialAutoMoveCheck" Content="边缘触发自动移指针到中心" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,8">
+                                <CheckBox.ToolTip>
+                                    <ToolTip MaxWidth="340" Padding="10,8">
+                                        <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                                   Text="边缘触发且轮盘中心被屏幕边界夹紧时，自动把鼠标指针移到轮盘中心。&#10;若系统未能生效，仍会以按下点为方向基准，保证拖动方向正确。"/>
+                                    </ToolTip>
+                                </CheckBox.ToolTip>
+                            </CheckBox>
+
+                            <Separator Margin="0,2,0,6"/>
+
+                            <!-- 轮盘风格 / 3D 立体样式 / 透明度已抽离到右侧独立窄列「轮盘外观」 -->
+                            <Button Content="清空全部轮盘动作" Width="140" Height="26" Click="ClearAllRadial_Click"
+                                    Style="{StaticResource UiDangerButtonStyle}" FontSize="{DynamicResource FontCaption}"
+                                    ToolTip="清空所有轮盘槽位及其子动作配置（不影响动作本身）"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+
+                    <!-- Tab 2：鼠标手势 -->
+                    <TabItem Header="手势操作" FontSize="{DynamicResource FontSmall}" FontWeight="SemiBold" Padding="12,6">
+                        <ScrollViewer Style="{StaticResource ThinScrollViewerStyle}"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      Margin="0,0,2,0">
+                            <StackPanel Margin="8,8,8,4">
+                            <TextBlock Text="🖱 鼠标手势" FontWeight="SemiBold" FontSize="{DynamicResource FontBody}" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="GestureEnabledCheck" Content="启用鼠标手势" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock Text="触发鼠标键" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                            <ComboBox x:Name="GestureTriggerCombo" Width="180" Height="24" Margin="0,0,0,6" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"/>
+                            <TextBlock Text="方向容差(度，1-44)" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                            <TextBox x:Name="GestureToleranceText" Width="70" Height="22" VerticalContentAlignment="Center" Margin="0,0,0,6" FontSize="{DynamicResource FontCaption}"
+                                     ToolTip="轨迹与 8 个方向轴的允许偏差，默认 30，越小越严格。相邻两个方向相隔 45°，容差到 45 及以上方向就无法区分了。"/>
+                            <TextBlock Text="最小移动(像素)" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                            <TextBox x:Name="GestureMoveText" Width="70" Height="22" VerticalContentAlignment="Center" Margin="0,0,0,6" FontSize="{DynamicResource FontCaption}"/>
+                            <Button Content="管理手势绑定…" Width="140" Height="26" Click="ManageGestureBindings_Click"
+                                    Style="{StaticResource TinyButtonStyle}" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,6"/>
+                            <TextBlock Text="按住触发键拖动绘制方向轨迹（上/下/左/右/对角线），松开按轨迹匹配并执行动作。" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                            <TextBlock Text="支持多笔画（逗号分隔），如 U,R = 先上再右。默认 X1 键（鼠标侧键）。" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                </TabControl>
+            </Border>
+
+            <!-- 右列：轮盘外观（轮盘风格 / 3D 立体样式 / 视差微倾 / 透明度），从「轮盘菜单」Tab 抽离为独立窄列 -->
+            <Border Grid.Column="2" Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusMd}"
+                    Padding="8,8,8,6" Margin="8,0,0,0" VerticalAlignment="Stretch">
+                <ScrollViewer Style="{StaticResource ThinScrollViewerStyle}"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBlock Text="轮盘外观" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                            <TextBlock Text="轮盘风格" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"/>
+                            <Border Style="{StaticResource HintIconStyle}" Margin="5,0,0,0" VerticalAlignment="Center"
+                                    ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                                <Border.ToolTip>
+                                    <ToolTip MaxWidth="340" Padding="10,8">
+                                        <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                                   Text="切换风格后左侧轮盘预览即时刷新。前四款为辉光系（深海辉光/霓虹/极光/熔金）：暗色实心圆盘 + 径向渐变 + 外圈辉光；霜白与末四款为浅色系。可与下方 3D 立体样式自由组合。"/>
+                                    </ToolTip>
+                                </Border.ToolTip>
+                                <TextBlock Text="?" FontSize="{DynamicResource FontCaption}" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </StackPanel>
+                        <ComboBox x:Name="WheelStyleCombo" Height="24" Margin="0,0,0,8"
+                                  DisplayMemberPath="Name" FontSize="{DynamicResource FontCaption}" VerticalContentAlignment="Center"
+                                  ToolTip="配色、圆角扇形、间隙、投影、外圈装饰与辉光由主题统一驱动"/>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBlock Text="3D 立体样式" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"/>
+                            <Border Style="{StaticResource HintIconStyle}" Margin="5,0,0,0" VerticalAlignment="Center"
+                                    ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                                <Border.ToolTip>
+                                    <ToolTip MaxWidth="340" Padding="10,8">
+                                        <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                                   Text="为弹出轮盘与动作子项选择 3D 立体展示风格（单选，切换后左侧预览即时刷新；配色均跟随上方轮盘风格）：&#10;· 精密阶梯机械盘：正圆金属实体厚壁 + 圈层 Z 轴阶梯 + 悬停上浮扫光 + 7 颗圆柱立体子键簇。&#10;· 实体键帽转盘：外凸 CNC 表圈 + 铣槽实体键帽 + 预压下沉点亮主题强调色微灯 + 滑出托盘方圆键柱。&#10;· 微倾透视全息转盘：26° 真 3D 透视悬浮玻璃盘 + 法线拔高 + 主盘上空 3D 晶体子翼与垂直光柱。&#10;· 经典平面：关闭 3D 立体效果，保持原有 2D 轮盘。"/>
+                                    </ToolTip>
+                                </Border.ToolTip>
+                                <TextBlock Text="?" FontSize="{DynamicResource FontCaption}" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </StackPanel>
+                        <ComboBox x:Name="Wheel3DStyleCombo" Height="24" Margin="0,0,0,6"
+                                  FontSize="{DynamicResource FontCaption}" VerticalContentAlignment="Center"
+                                  ToolTip="单选切换轮盘菜单与动作子项的 3D 立体展示样式"/>
+
+                        <CheckBox x:Name="RadialHoloParallaxCheck" Margin="0,0,0,6"
+                                  Visibility="Collapsed"
+                                  ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
+                            <CheckBox.ToolTip>
+                                <ToolTip MaxWidth="340" Padding="10,8">
+                                    <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
+                                               Text="仅微倾透视全息转盘生效：&#10;勾选后，在左侧预览区移动光标或呼出轮盘（右键手势与热键均支持）时，3D 全息盘会随光标方向平滑产生俯仰/偏航视差微倾；&#10;取消勾选则保持固定 26° 倾角不动。"/>
+                                </ToolTip>
+                            </CheckBox.ToolTip>
+                            <TextBlock Text="启用鼠标视差微倾（随光标微倾）" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"/>
+                        </CheckBox>
+
+                        <Separator Margin="0,2,0,6"/>
+
+                        <Grid Margin="0,0,0,2">
+                            <TextBlock Text="轮盘透明度" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            <TextBlock x:Name="TxtPanelOpacityPct" Text="92%" FontSize="{DynamicResource FontCaption}"
+                                       VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Slider x:Name="SliderPanelOpacity" Minimum="0.4" Maximum="1" TickFrequency="0.05"
+                                Value="0.92" VerticalAlignment="Center"
+                                ToolTip="弹出轮盘整窗不透明度（40%–100%），与左侧预览即时同步"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+        </Grid>
+
+        <!-- ===== 底部操作栏（仅保存/取消：上方动作页编辑即时生效，无需保存） ===== -->
+        <Grid Grid.Row="4" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="保存并关闭" Width="90" Height="28" Margin="0,0,6,0"
+                        Click="SaveAndClose_Click" IsDefault="True"
+                        ToolTip="把下方轮盘与手势设置写回配置并保存。上方动作页区域的编辑已即时生效，无需保存。"
+                        Style="{StaticResource UiPrimaryButtonStyle}"/>
+                <Button Content="取消" Width="60" Height="28" Click="Cancel_Click"
+                        ToolTip="丢弃下方轮盘与手势设置的改动。上方动作页区域的编辑已即时生效，不受影响。"
+                        Style="{StaticResource TinyButtonStyle}"/>
+            </StackPanel>
+        </Grid>
+        </Grid>
+    </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,72 @@
+<Window x:Class="RotoPad.App.Views.AutoRunEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="自动运行任务"
+        Width="460" Height="400"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        Style="{StaticResource AppDialogWindowStyle}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="110"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="类型" FontWeight="Bold" VerticalAlignment="Center"/>
+        <ComboBox x:Name="KindCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,0,8"
+                  SelectionChanged="KindCombo_SelectionChanged"/>
+
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="目标动作" FontWeight="Bold" VerticalAlignment="Center"/>
+        <ComboBox x:Name="ActionCombo" Grid.Row="1" Grid.Column="1" Margin="0,0,0,8"
+                  DisplayMemberPath="Name" SelectedValuePath="Id"
+                  SelectedValue="{Binding ActionRef, Mode=TwoWay}"/>
+
+        <TextBlock Grid.Row="2" Grid.Column="0" Text="运行参数" FontWeight="Bold" VerticalAlignment="Center"/>
+        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Params, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"
+                 ToolTip="可选。组合动作里用 {params} 引用；「启动程序」类型的动作把它追加为命令行参数；其他类型的动作不使用它。"/>
+
+        <TextBlock Grid.Row="3" Grid.Column="0" Text="延时(秒)" FontWeight="Bold" VerticalAlignment="Center"/>
+        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding DelaySeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+
+        <TextBlock Grid.Row="4" Grid.Column="0" Text="限定主机" FontWeight="Bold" VerticalAlignment="Center"/>
+        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding LimitHost, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+
+        <StackPanel x:Name="StartupOptionsPanel" Grid.Row="5" Grid.Column="1" Orientation="Vertical" Margin="0,0,0,8">
+            <CheckBox x:Name="ChkOncePerBoot" Content="每次系统启动(登录)仅运行一次" IsChecked="{Binding OnlyOncePerBoot, Mode=TwoWay}"/>
+        </StackPanel>
+
+        <StackPanel x:Name="CronPanel" Grid.Row="6" Grid.Column="1" Margin="0,0,0,8">
+            <TextBlock Text="Cron 表达式（秒 分 时 日 月 周几，六字段）" FontWeight="Bold"/>
+            <Grid Margin="0,2,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox Grid.Column="0" x:Name="CronBox" Text="{Binding Cron, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0"/>
+                <Button Grid.Column="1" x:Name="BtnGenerate" Content="生成…" Width="64" VerticalAlignment="Top" Click="GenerateCron_Click"/>
+            </Grid>
+            <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource FontCaption}" Text="例：0 5 13 * * * 表示每天 13:05:00；或点「生成…」用可视化编辑器构造"/>
+        </StackPanel>
+
+        <CheckBox Grid.Row="7" Grid.Column="1" Content="启用" IsChecked="{Binding Enabled, Mode=TwoWay}" Margin="0,0,0,8"/>
+
+        <StackPanel Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="2"
+                    Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="取消" Width="72" Margin="0,0,8,0" Click="Cancel_Click"/>
+            <Button Content="确定" Width="72" Click="Ok_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

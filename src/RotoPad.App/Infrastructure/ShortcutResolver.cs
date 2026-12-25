@@ -22,8 +22,6 @@ public sealed class ShortcutIconSource
 /// </summary>
 public static class ShortcutResolver
 {
-    private const string ShellClsid = "72C24DD5-D70A-438B-8A42-98424B88AFB8";
-
    /// <summary>解析 .lnk 快捷方式，返回目标程序路径。失败时返回原路径。</summary>
     public static string Resolve(string lnkPath)
     {
@@ -33,7 +31,7 @@ public static class ShortcutResolver
         if (!File.Exists(lnkPath))
             return lnkPath;
 
-        var data = ReadShortcutData(lnkPath);
+        var data = ShortcutCom.Read(lnkPath);
         string target = data?.TargetPath?.Trim() ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(target) && File.Exists(target))
             return target;
@@ -50,17 +48,17 @@ public static class ShortcutResolver
         if (string.IsNullOrWhiteSpace(lnkPath) || !File.Exists(lnkPath))
             return null;
 
-        var data = ReadShortcutData(lnkPath);
+        var data = ShortcutCom.Read(lnkPath);
         if (data is null) return null;
 
-        string target = data.Value.TargetPath?.Trim() ?? string.Empty;
+        string target = data.TargetPath?.Trim() ?? string.Empty;
         string? targetPath = !string.IsNullOrWhiteSpace(target) && (File.Exists(target) || Directory.Exists(target))
             ? target
             : null;
 
         string? iconPath = null;
         int iconIndex = 0;
-        if (TryParseIconLocation(data.Value.IconLocation, lnkPath, out string customPath, out int customIndex)
+        if (TryParseIconLocation(data.IconLocation, lnkPath, out string customPath, out int customIndex)
             && File.Exists(customPath) && !IsShortcut(customPath))
         {
             iconPath = customPath;
@@ -80,41 +78,6 @@ public static class ShortcutResolver
     public static bool IsShortcut(string path) =>
         !string.IsNullOrWhiteSpace(path) &&
         path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
-
-    private static (string? TargetPath, string? IconLocation)? ReadShortcutData(string lnkPath)
-    {
-        object? shellObject = null;
-        object? shortcutObject = null;
-        try
-        {
-            var shellType = Type.GetTypeFromCLSID(new Guid(ShellClsid));
-            if (shellType is null) return null;
-
-            shellObject = Activator.CreateInstance(shellType);
-            if (shellObject is null) return null;
-            dynamic shell = shellObject;
-            dynamic shortcut = shell.CreateShortcut(lnkPath);
-            shortcutObject = (object)shortcut;
-            string? target = (string?)shortcut.TargetPath;
-            string? iconLocation = (string?)shortcut.IconLocation;
-            return (target, iconLocation);
-        }
-        catch
-        {
-            return null;
-        }
-        finally
-        {
-            if (shortcutObject is not null)
-            {
-                try { Marshal.ReleaseComObject(shortcutObject); } catch { /* 忽略 */ }
-            }
-            if (shellObject is not null)
-            {
-                try { Marshal.ReleaseComObject(shellObject); } catch { /* 忽略 */ }
-            }
-        }
-    }
 
     private static bool TryParseIconLocation(string? raw, string lnkPath, out string path, out int index)
     {

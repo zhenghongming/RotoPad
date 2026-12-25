@@ -59,7 +59,7 @@ public static class IconLoader
                 {
                     // UWP / shell:AppsFolder 等没有 TargetPath/IconLocation 的快捷方式：
                     // 从 Shell Link 目标 PIDL 取图标，避免回退到带小箭头的 .lnk 合成图标。
-                    var shellItemIcon = ShortcutShellIcon.Load(path);
+                    var shellItemIcon = ShortcutCom.LoadShellItemIcon(path);
                     if (shellItemIcon is not null) return shellItemIcon;
                 }
             }

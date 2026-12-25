@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows.Media.Imaging;
 using RotoPad.App.Infrastructure;
@@ -184,7 +183,7 @@ internal static class ShortcutIconTests
                 TryCreateShortcut(shellLnk, "shell:MyComputerFolder"));
             EngineSmokeTests.Assert("shell 命名空间快捷方式无文件 TargetPath/IconLocation",
                 ShortcutResolver.ResolveIconSource(shellLnk) is null);
-            var shellPidlIcon = ShortcutShellIcon.Load(shellLnk) as BitmapSource;
+            var shellPidlIcon = ShortcutCom.LoadShellItemIcon(shellLnk) as BitmapSource;
             var shellLoadedIcon = IconLoader.Load(shellLnk) as BitmapSource;
             EngineSmokeTests.Assert("Shell Link PIDL 图标可加载", shellPidlIcon is not null);
             EngineSmokeTests.Assert("没有 TargetPath 的快捷方式走 PIDL 图标回退",
@@ -209,36 +208,9 @@ internal static class ShortcutIconTests
         }
     }
 
-    /// <summary>用 Shell 的 shortcut COM 创建 .lnk（与 ShortcutResolver 同一 CLSID）。</summary>
+    /// <summary>直接使用 Shell Link COM 创建 .lnk，不依赖 WScript.Shell。</summary>
     private static bool TryCreateShortcut(string lnkPath, string targetPath, string? iconLocation = null)
-    {
-        object? shell = null;
-        object? shortcut = null;
-        try
-        {
-            var shellType = Type.GetTypeFromCLSID(new Guid("72C24DD5-D70A-438B-8A42-98424B88AFB8"));
-            if (shellType is null) return false;
-
-            shell = Activator.CreateInstance(shellType);
-            if (shell is null) return false;
-            dynamic sh = shell;
-            shortcut = (object)sh.CreateShortcut(lnkPath);
-            dynamic sc = shortcut;
-            sc.TargetPath = targetPath;
-            if (iconLocation is not null) sc.IconLocation = iconLocation;
-            sc.Save();
-            return File.Exists(lnkPath);
-        }
-        catch
-        {
-            return false;
-        }
-        finally
-        {
-            if (shortcut is not null) { try { Marshal.ReleaseComObject(shortcut); } catch { } }
-            if (shell is not null) { try { Marshal.ReleaseComObject(shell); } catch { } }
-        }
-    }
+        => ShortcutCom.TryCreateShortcut(lnkPath, targetPath, iconLocation);
 
     private static BitmapSource LoadBitmap(string path)
     {

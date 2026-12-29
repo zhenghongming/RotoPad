@@ -53,6 +53,12 @@ public class GroupManageViewModel : ObservableObject
    /// <summary>重建时发现有动作在所在分组里放不下，已按面板溢出规则分流到其它分组 / 新建分组。</summary>
     public event Action<IReadOnlyList<OverflowMove>>? OverflowRelocated;
 
+    /// <summary>
+    /// 动作页数据（动作/分组/显影状态）发生任何变更后触发。
+    /// 供仍打开的钉住动作面板实时同步，避免管理窗口改了动作页而面板还显示旧内容。
+    /// </summary>
+    public event EventHandler? PageChanged;
+
     public GroupManageViewModel(ActionPage page, AppConfig config)
     {
         _page = page;
@@ -81,7 +87,11 @@ public class GroupManageViewModel : ObservableObject
         {
             GroupPages.Add(page);
         }
+
+        RaisePageChanged();
     }
+
+    private void RaisePageChanged() => PageChanged?.Invoke(this, EventArgs.Empty);
 
     private List<GroupPageModel> BuildPages()
     {
@@ -137,6 +147,8 @@ public class GroupManageViewModel : ObservableObject
         var model = GroupPages.FirstOrDefault(p =>
             string.Equals(p.GroupNameInternal, groupInternalName, StringComparison.OrdinalIgnoreCase));
         if (model is not null) model.IsShown = shown;
+   // 显影变化会改变面板分组标签/可见页集合，必须通知仍打开的钉住面板同步
+        RaisePageChanged();
     }
 
    /// <summary>新建分组。</summary>
@@ -149,6 +161,7 @@ public class GroupManageViewModel : ObservableObject
         _page.SetGroupHidden(name, false); // 同名页曾隐藏过时，新建视为恢复显示
         var page = new GroupPageModel(name, name, _rows, _columns, new(), true);
         GroupPages.Add(page);
+        RaisePageChanged();
         return true;
     }
 
@@ -179,6 +192,7 @@ public class GroupManageViewModel : ObservableObject
    // 更新 UI
         GroupPages[index] = new GroupPageModel(newName, newName, _rows, _columns,
             _page.Actions.Where(a => a.Group == newName).ToList(), !hidden);
+        RaisePageChanged();
         return true;
     }
 

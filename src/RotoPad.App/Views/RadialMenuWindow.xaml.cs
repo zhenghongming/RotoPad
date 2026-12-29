@@ -504,11 +504,11 @@ public partial class RadialMenuWindow : Window
             ExtOuterR = _extOuterR
         };
 
-        (bool HasAction, string Name, bool HasIcon) SlotInfo((RadialRing Ring, int Index) key)
+        (bool HasAction, string Name, bool HasIcon, int SubActionCount) SlotInfo((RadialRing Ring, int Index) key)
         {
             if (_slotMap.TryGetValue(key, out var s) && s.Action is not null)
-                return (true, s.Action.Name, HasIcon(s.Action));
-            return (false, string.Empty, false);
+                return (true, s.Action.Name, HasIcon(s.Action), s.SubActions?.Count ?? 0);
+            return (false, string.Empty, false, 0);
         }
 
         UIElement? MakeSlotIcon((RadialRing Ring, int Index) key)
@@ -847,7 +847,7 @@ public partial class RadialMenuWindow : Window
    // 默认与设置页轮盘预览一致——图标在内侧、文字在扇区外层较宽处，沿切线排列并自适应字号
         if (_cfg?.OuterTextLayout ?? true)
         {
-            RenderSlotContentOuterLayout(action, ring, index, innerR, outerR, aStart, aEnd, center, showLabel);
+            RenderSlotContentOuterLayout(action, ring, index, innerR, outerR, aStart, aEnd, center, showLabel, slot.SubActions?.Count ?? 0);
             return;
         }
 
@@ -893,6 +893,9 @@ public partial class RadialMenuWindow : Window
             Canvas.SetTop(badge, center.Y - iconSize / 2);
             RingCanvas.Children.Add(badge);
         }
+
+        if (slot.SubActions is { Count: > 0 } subs)
+            Radial3DWheelRenderer.AddSubActionBadge(RingCanvas, center.X, center.Y, iconSize, subs.Count, _ringSize / 420.0);
 
         if (showLabel)
         {
@@ -943,7 +946,7 @@ public partial class RadialMenuWindow : Window
    ///   超出扇区可用宽度直接用省略号截断；并用 Ideal + Grayscale 渲染旋转文字，避免小字号被缩成糊字。
    /// </summary>
     private void RenderSlotContentOuterLayout(ActionBase action, RadialRing ring, int index,
-        double innerR, double outerR, double aStart, double aEnd, Point center, bool showLabel)
+        double innerR, double outerR, double aStart, double aEnd, Point center, bool showLabel, int subCount)
     {
         double ringW = Math.Max(12, outerR - innerR);
         double startDeg = aStart * 180.0 / Math.PI;
@@ -1035,6 +1038,9 @@ public partial class RadialMenuWindow : Window
             Canvas.SetTop(badge, iconCenter.Y - iconSize / 2);
             RingCanvas.Children.Add(badge);
         }
+
+        if (subCount > 0)
+            Radial3DWheelRenderer.AddSubActionBadge(RingCanvas, iconCenter.X, iconCenter.Y, iconSize, subCount, _ringSize / 420.0);
 
         if (label is null) return;
 

@@ -76,6 +76,8 @@ public static class EngineSmokeTests
             FolderListTests.Run();
             TextListTests.Run();
             RadialSlotMoverTests.Run();
+            RadialSubActionSelectionTests.Run();
+            ConfigDraftTests.Run();
             ActionReferenceCleanerTests.Run();
             StyleCatalogTests.Run();
             Radial3DStyleTests.Run();

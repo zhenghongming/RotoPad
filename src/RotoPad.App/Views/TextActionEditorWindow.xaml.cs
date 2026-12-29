@@ -10,10 +10,11 @@ namespace RotoPad.App.Views;
 /// 文本动作编辑器：编辑文本内容、变量、追加回车、剪贴板粘贴等参数。
 /// 与简单动作编辑器一致，采用克隆式工作副本，仅保存时落盘。
 /// </summary>
-public partial class TextActionEditorWindow : Window
+public partial class TextActionEditorWindow : Window, IUnsavedChangesGuard
 {
     public TextActionEditorViewModel ViewModel { get; }
     private bool _saving;
+    public bool HasUnsavedChanges => !ViewModel.WasSaved && ViewModel.HasUnsavedChanges;
 
     public TextActionEditorWindow(TextActionEditorViewModel vm)
     {

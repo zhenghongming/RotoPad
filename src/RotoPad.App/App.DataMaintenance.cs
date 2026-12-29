@@ -152,6 +152,7 @@ public partial class App
             RefreshActionHotkeys();
             _ = SavePageAsync();
             RefreshPanel();
+            RefreshOpenGroupManagerBadges();
             _tray.ShowBalloon("RotoPad", $"已导入 {added} 个动作");
             Logger.Info($"导入动作页：{dlg.FileName}，新增 {added} 个动作");
         }

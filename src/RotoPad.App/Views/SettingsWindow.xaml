@@ -127,6 +127,7 @@
                     <ListBoxItem Tag="Automation"><TextBlock Text="自动运行与事件触发" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
                     <ListBoxItem Tag="Backup"><TextBlock Text="数据与备份" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
                     <ListBoxItem Tag="Hotkeys"><TextBlock Text="热键一览" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
+                    <ListBoxItem Tag="About"><TextBlock Text="关于" FontSize="{DynamicResource FontBody}"/></ListBoxItem>
                 </ListBox>
             </DockPanel>
         </Border>
@@ -524,6 +525,103 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                    </StackPanel>
+
+                    <!-- 关于 / 更新 -->
+                    <StackPanel x:Name="SectionAbout" Visibility="Collapsed">
+                        <!-- 品牌与版本 -->
+                        <Border Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}"
+                                BorderThickness="1" CornerRadius="{DynamicResource RadiusMd}" Padding="16" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="52" Height="52" CornerRadius="{DynamicResource RadiusMd}"
+                                        Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBorderBrush}" BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="R" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="RotoPad" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="快捷动作面板 · 3D 轮盘 · 自动化" FontSize="{DynamicResource FontCaption}"
+                                               Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <TextBlock Text="当前版本" FontSize="{DynamicResource FontCaption}"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <Border Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}"
+                                                BorderThickness="1" CornerRadius="{DynamicResource RadiusSm}" Padding="8,2" Margin="8,0,0,0">
+                                            <TextBlock x:Name="AboutVersionText" Text="v0.1.0" FontFamily="Consolas" FontSize="{DynamicResource FontCaption}"
+                                                       FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button x:Name="OpenGitHubButton" Grid.Column="2" Content="打开 GitHub 项目主页" Width="152" Height="30"
+                                        VerticalAlignment="Center" Margin="10,0,0,0"
+                                        Click="OpenGitHub_Click" ToolTip="在浏览器中打开 RotoPad 的 GitHub 仓库"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- 软件更新 -->
+                        <Border Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}"
+                                BorderThickness="1" CornerRadius="{DynamicResource RadiusMd}" Padding="16">
+                            <StackPanel>
+                                <TextBlock Text="软件更新" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="CheckUpdateButton" Grid.Column="0" Content="检查更新" Width="96" Height="28"
+                                            Click="CheckUpdate_Click" ToolTip="从 GitHub Releases 检查是否有新版本"/>
+                                    <TextBlock x:Name="UpdateStatusText" Grid.Column="1" Text="尚未检查更新" VerticalAlignment="Center"
+                                               Margin="12,0,0,0" TextWrapping="Wrap" FontSize="{DynamicResource FontCaption}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </Grid>
+                                <CheckBox Content="启动时自动检查更新（每 24 小时最多一次；有新版本时仅提醒，不会自动安装）"
+                                          IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}"
+                                          FontSize="{DynamicResource FontCaption}" Margin="0,12,0,0"/>
+                                <TextBlock Text="本程序纯本地运行，动作、配置与日志均保存在程序目录；仅「检查更新」会访问 GitHub Releases。"
+                                           TextWrapping="Wrap" FontSize="{DynamicResource FontCaption}"
+                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,10,0,0"/>
+
+                                <!-- 发现新版本：更新说明 + 一键更新 -->
+                                <Border x:Name="UpdateAvailablePanel" Visibility="Collapsed"
+                                        Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}"
+                                        BorderThickness="1" CornerRadius="{DynamicResource RadiusSm}" Padding="12" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="UpdateAvailableVersionText" Text="发现新版本" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentBrush}"/>
+                                                <TextBlock x:Name="UpdateReleaseDateText" FontSize="{DynamicResource FontCaption}"
+                                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <Button x:Name="InstallUpdateButton" Grid.Column="1" Content="一键更新" Width="88" Height="28"
+                                                    Click="InstallUpdate_Click" Style="{StaticResource UiPrimaryButtonStyle}"
+                                                    ToolTip="下载并安装新版本（会先弹出确认框）"/>
+                                        </Grid>
+                                        <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <TextBlock x:Name="UpdateReleaseNotesText" TextWrapping="Wrap" FontSize="{DynamicResource FontCaption}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" LineHeight="17"/>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 下载 / 安装进度 -->
+                                <StackPanel x:Name="UpdateProgressPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                                    <ProgressBar x:Name="UpdateProgressBar" Height="6" Minimum="0" Maximum="100" Value="0"/>
+                                    <TextBlock x:Name="UpdateProgressText" FontSize="{DynamicResource FontCaption}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

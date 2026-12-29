@@ -71,7 +71,7 @@ public class QuickPanelViewModel : ObservableObject
    /// <summary>"默认"分组的展示名。</summary>
     public const string DefaultGroupName = "默认";
 
-    private readonly ActionPage _page;
+    private ActionPage _page;
     private int _rows;
     private int _columns;
     private string? _currentGroup;
@@ -195,6 +195,42 @@ public class QuickPanelViewModel : ObservableObject
 
     private static string? NormalizeGroup(string? group) => string.IsNullOrWhiteSpace(group) ? null : group;
 
+    /// <summary>
+    /// 就地刷新已有面板视图模型：保持当前分组 / 搜索关键字 / 展开状态不变，仅重读动作页与网格配置。
+    /// <para>
+    /// 旧实现每次刷新都 new 一个 VM 替换 DataContext，会丢掉搜索框内容且整块重绘；
+    /// 钉住面板需要在分组管理、动作编辑、快捷键修改后实时同步，必须保留用户的浏览状态。
+    /// </para>
+    /// </summary>
+    public void Reload(ActionPage page, AppConfig config, string? currentGroup)
+    {
+        _page = page ?? throw new ArgumentNullException(nameof(page));
+
+        int rows = Math.Max(1, config.PanelRows);
+        int columns = Math.Max(1, config.PanelColumns);
+        bool sizeChanged = rows != _rows || columns != _columns;
+        _rows = rows;
+        _columns = columns;
+
+        var normalized = GroupSelection.Normalize(NormalizeGroup(currentGroup), _page.Groups, _page.IsGroupHidden);
+        CurrentGroup = normalized;
+
+        if (sizeChanged)
+        {
+            OnPropertyChanged(nameof(Rows));
+            OnPropertyChanged(nameof(Columns));
+            OnPropertyChanged(nameof(Capacity));
+        }
+
+        RebuildGroupTabs();
+        RebuildSlots();
+
+        OnPropertyChanged(nameof(DisplaySlots));
+        OnPropertyChanged(nameof(DisplayColumns));
+        OnPropertyChanged(nameof(DisplayRows));
+        OnPropertyChanged(nameof(HasNoMatch));
+    }
+
     private void RebuildGroupTabs()
     {
    // 当前分组若已被删除/改名，或已被设为隐藏（管理窗口改了显影），
@@ -212,6 +248,10 @@ public class QuickPanelViewModel : ObservableObject
         {
             GroupTabs.Add(new GroupTab(g!, g) { IsCurrent = g == _currentGroup });
         }
+
+   // ContextLabel 的 getter 依赖 GroupTabs.Count（多于一个分组时返回 null），
+   // 但 backing field 可能没变，必须显式通知重新读取。
+        OnPropertyChanged(nameof(ContextLabel));
     }
 
    /// <summary>重建固定网格：按动作槽位序号（Position）放置，空缺槽位留空（删除后形成空洞，其余动作不前移）。</summary>

@@ -113,6 +113,261 @@ public sealed class FloatingButtonManager : IDisposable
 
     public ActionBase? GetAction(string actionId) => _hooks.ResolveAction(actionId);
 
+   /// <summary>取悬浮按钮当前实际窗口尺寸（含可选标签）；窗口尚未布局时退回按钮直径估算。</summary>
+    private (double Width, double Height) GetItemSize(FloatingButtonItem item)
+    {
+        if (_byItemId.TryGetValue(item.Id, out var win))
+        {
+            var b = win.ScreenBounds;
+            if (win.Visibility == Visibility.Visible && b.Width > 0 && b.Height > 0) return (b.Width, b.Height);
+            var layout = win.GetLayoutSize();
+            if (layout.Width > 0 && layout.Height > 0) return layout;
+        }
+
+        double size = item.Size > 0 ? item.Size : 48;
+        return (size, size + (item.ShowLabel ? 20 : 0));
+    }
+
+   /// <summary>
+   /// 按“贴靠边”恢复子项相对父项的锚定偏移：标签显隐会改变按钮窗口宽高，
+   /// 若仍沿用旧的 52px 偏移，下方/右侧兄弟会被标签压住。
+   /// 只对上下左右贴靠（单轴偏移≈0、另一轴非 0）归一化，斜向/自由偏移原样保留。
+   /// </summary>
+    internal static (double Dx, double Dy) NormalizeSnapOffset(
+        double anchorDx, double anchorDy,
+        double parentWidth, double parentHeight,
+        double childWidth, double childHeight)
+    {
+        const double axisTolerance = 0.75;
+        if (Math.Abs(anchorDx) <= axisTolerance)
+        {
+            double centeredDx = (parentWidth - childWidth) / 2.0;         // 按钮在各窗口内居中，上下贴靠时按按钮中心对齐
+            if (anchorDy > 0) return (centeredDx, parentHeight + SnapGap); // 在父项下方
+            if (anchorDy < 0) return (centeredDx, -(childHeight + SnapGap)); // 在父项上方
+        }
+        else if (Math.Abs(anchorDy) <= axisTolerance)
+        {
+            if (anchorDx > 0) return (parentWidth + SnapGap, 0);           // 在父项右侧
+            if (anchorDx < 0) return (-(childWidth + SnapGap), 0);         // 在父项左侧
+        }
+
+        return (anchorDx, anchorDy);
+    }
+
+   /// <summary>某个按钮尺寸变化后，从组根重新按贴靠边展开整组（保持紧凑间距，缩放可逆）。</summary>
+    private void RelayoutGroupAfterSizeChange(FloatingButtonItem changed)
+    {
+        var root = GetRoot(changed);
+        if (!TryRelayoutComponentAsGrid(root))
+            RelayoutChildrenNormalized(root);
+    }
+
+    /// <summary>
+    /// 把整棵已吸附的按钮树映射成行列网格并统一排版：
+    /// 同一列按钮中心对齐、同一行按钮顶部对齐；列宽取该列最大窗口宽、行高取该行最大窗口高。
+    /// 这样某个按钮出现/变长标签时，同列的其他按钮仍对齐，下一行也整体下移，不会出现文字压住按钮。
+    /// 只在所有子树关系都有明确贴靠边（SnapSide 1..4）且网格无冲突时采用；否则退回逐级锚定重排。
+    /// </summary>
+    private bool TryRelayoutComponentAsGrid(FloatingButtonItem root)
+    {
+        var coords = new Dictionary<string, (int Col, int Row)>(StringComparer.Ordinal);
+        if (!TryBuildRelativeGrid(root, coords, 0)) return false;
+
+        var component = CollectWithDescendants(root);
+        if (component.Count != coords.Count) return false;
+
+        var colWidths = new Dictionary<int, double>();
+        var rowHeights = new Dictionary<int, double>();
+        var sizes = new Dictionary<string, (double W, double H)>(StringComparer.Ordinal);
+        foreach (var item in component)
+        {
+            if (!coords.TryGetValue(item.Id, out var p)) return false;
+            var (w, h) = GetItemSize(item);
+            if (w <= 0 || h <= 0) return false;
+            sizes[item.Id] = (w, h);
+            colWidths[p.Col] = colWidths.TryGetValue(p.Col, out var cw) ? Math.Max(cw, w) : w;
+            rowHeights[p.Row] = rowHeights.TryGetValue(p.Row, out var rh) ? Math.Max(rh, h) : h;
+        }
+
+        var rootSize = sizes[root.Id];
+        double rootCenterX = root.X + rootSize.W / 2.0;
+        var colCenters = new Dictionary<int, double> { [0] = rootCenterX };
+        int minCol = colWidths.Keys.Min(), maxCol = colWidths.Keys.Max();
+        for (int c = 1; c <= maxCol; c++)
+        {
+            if (!colWidths.TryGetValue(c, out var cw) || !colWidths.TryGetValue(c - 1, out var prev)) return false;
+            colCenters[c] = colCenters[c - 1] + prev / 2.0 + SnapGap + cw / 2.0;
+        }
+        for (int c = -1; c >= minCol; c--)
+        {
+            if (!colWidths.TryGetValue(c, out var cw) || !colWidths.TryGetValue(c + 1, out var next)) return false;
+            colCenters[c] = colCenters[c + 1] - next / 2.0 - SnapGap - cw / 2.0;
+        }
+
+        var rowTops = new Dictionary<int, double> { [0] = root.Y };
+        int minRow = rowHeights.Keys.Min(), maxRow = rowHeights.Keys.Max();
+        for (int r = 1; r <= maxRow; r++)
+        {
+            if (!rowHeights.TryGetValue(r, out var rh) || !rowHeights.TryGetValue(r - 1, out var prev)) return false;
+            rowTops[r] = rowTops[r - 1] + prev + SnapGap;
+        }
+        for (int r = -1; r >= minRow; r--)
+        {
+            if (!rowHeights.TryGetValue(r, out var rh) || !rowHeights.TryGetValue(r + 1, out _)) return false;
+            rowTops[r] = rowTops[r + 1] - rh - SnapGap;
+        }
+
+        foreach (var item in component)
+        {
+            var p = coords[item.Id];
+            var (w, _) = sizes[item.Id];
+            item.X = colCenters[p.Col] - w / 2.0;
+            item.Y = rowTops[p.Row];
+            _byItemId.GetValueOrDefault(item.Id)?.SetPositionDip(item.X, item.Y);
+        }
+        foreach (var item in component)
+        {
+            if (string.IsNullOrEmpty(item.AnchorId)) continue;
+            var parent = _config.FloatingButtons.Items.FirstOrDefault(i => i.Id == item.AnchorId);
+            if (parent is null) continue;
+            item.AnchorDx = item.X - parent.X;
+            item.AnchorDy = item.Y - parent.Y;
+        }
+        return true;
+    }
+
+    private bool TryBuildRelativeGrid(
+        FloatingButtonItem node,
+        Dictionary<string, (int Col, int Row)> coords,
+        int depth)
+    {
+        if (depth > 64) return false;
+        coords.Clear();
+        coords[node.Id] = (0, 0);
+        var occupied = new Dictionary<(int Col, int Row), string> { [(0, 0)] = node.Id };
+
+        foreach (var child in _config.FloatingButtons.Items.Where(i => i.AnchorId == node.Id).ToList())
+        {
+            int side = child.SnapSide;
+            if (side is < 1 or > 4) side = InferSnapSide(child.AnchorDx, child.AnchorDy);
+            if (side is < 1 or > 4) return false;
+            var childRel = new Dictionary<string, (int Col, int Row)>(StringComparer.Ordinal);
+            if (!TryBuildRelativeGrid(child, childRel, depth + 1)) return false;
+
+            var delta = SideDelta(side);
+            (int Col, int Row) origin;
+            if (!string.IsNullOrEmpty(child.SnapMemberId) && child.SnapMemberId != child.Id
+                && childRel.TryGetValue(child.SnapMemberId!, out var memberRel))
+            {
+                origin = (delta.Col - memberRel.Col, delta.Row - memberRel.Row);
+            }
+            else if (!string.IsNullOrEmpty(child.SnapMemberId) && child.SnapMemberId != child.Id)
+            {
+                return false;
+            }
+            else
+            {
+                origin = delta;
+            }
+
+            foreach (var (id, rel) in childRel)
+            {
+                var pos = (rel.Col + origin.Col, rel.Row + origin.Row);
+                if (occupied.TryGetValue(pos, out var existing) && existing != id) return false;
+                coords[id] = pos;
+                occupied[pos] = id;
+            }
+        }
+        return true;
+    }
+
+    private static (int Col, int Row) SideDelta(int side) => side switch
+    {
+        1 => (1, 0),
+        2 => (0, 1),
+        3 => (-1, 0),
+        4 => (0, -1),
+        _ => (0, 0)
+    };
+
+    private static int InferSnapSide(double dx, double dy)
+    {
+        const double tolerance = 0.75;
+        if (Math.Abs(dx) <= tolerance && Math.Abs(dy) <= tolerance) return 0;
+        if (Math.Abs(dy) >= Math.Abs(dx)) return dy > 0 ? 2 : 4;
+        return dx > 0 ? 1 : 3;
+    }
+
+    private void RelayoutChildrenNormalized(FloatingButtonItem parent)
+        => RelayoutChildrenNormalized(parent, new HashSet<string>(StringComparer.Ordinal));
+
+    private void RelayoutChildrenNormalized(FloatingButtonItem parent, HashSet<string> visited)
+    {
+        if (!visited.Add(parent.Id)) return;
+        var (parentW, parentH) = GetItemSize(parent);
+        foreach (var child in _config.FloatingButtons.Items.Where(i => i.AnchorId == parent.Id).ToList())
+        {
+            var (childW, childH) = GetItemSize(child);
+            double dx;
+            double dy;
+            if (child.SnapSide is >= 1 and <= 4)
+            {
+   // 有明确贴靠边：直接按父项当前尺寸计算。若该锚定是组根通过某个成员吸附产生的，
+   // 要按目标边的位置反推组根坐标，否则父项高度变化后斜向偏移不会更新（标签会压住相邻按钮）。
+                var refItem = child;
+                if (!string.IsNullOrEmpty(child.SnapMemberId) && child.SnapMemberId != child.Id)
+                {
+                    var member = FindDescendant(child, child.SnapMemberId!);
+                    if (member is not null) refItem = member;
+                }
+
+                var (refW, refH) = GetItemSize(refItem);
+                var (refDx, refDy) = OffsetForSnapSide(child.SnapSide, parentW, parentH, refW, refH);
+                dx = refDx - (refItem.X - child.X);
+                dy = refDy - (refItem.Y - child.Y);
+            }
+            else
+            {
+                (dx, dy) = NormalizeSnapOffset(child.AnchorDx, child.AnchorDy, parentW, parentH, childW, childH);
+            }
+            child.AnchorDx = dx;
+            child.AnchorDy = dy;
+            child.X = parent.X + dx;
+            child.Y = parent.Y + dy;
+            _byItemId.GetValueOrDefault(child.Id)?.SetPositionDip(child.X, child.Y);
+            RelayoutChildrenNormalized(child, visited);
+        }
+    }
+
+    private FloatingButtonItem? FindDescendant(FloatingButtonItem root, string id)
+    {
+        if (root.Id == id) return root;
+        var queue = new Queue<FloatingButtonItem>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { root.Id };
+        queue.Enqueue(root);
+        while (queue.Count > 0)
+        {
+            var cur = queue.Dequeue();
+            foreach (var it in _config.FloatingButtons.Items)
+            {
+                if (it.AnchorId != cur.Id || !seen.Add(it.Id)) continue;
+                if (it.Id == id) return it;
+                queue.Enqueue(it);
+            }
+        }
+        return null;
+    }
+
+    private static (double Dx, double Dy) OffsetForSnapSide(
+        int side, double parentW, double parentH, double childW, double childH)
+        => side switch
+        {
+            1 => (parentW + SnapGap, 0),
+            2 => ((parentW - childW) / 2.0, parentH + SnapGap),
+            3 => (-(childW + SnapGap), 0),
+            _ => ((parentW - childW) / 2.0, -(childH + SnapGap))
+        };
+
    /// <summary>从配置重建全部悬浮窗口（启动或配置变更后调用）。</summary>
     public void Apply()
     {
@@ -136,7 +391,7 @@ public sealed class FloatingButtonManager : IDisposable
 
    // 启动时按锚链重排，保证粘连组内位置一致（X/Y 已持久化，此处仅兜底）。
         foreach (var root in cfg.Items.Where(i => string.IsNullOrEmpty(i.AnchorId)).ToList())
-            RelayoutFrom(root);
+            RelayoutGroupAfterSizeChange(root);
     }
 
     /// <summary>把某个动作悬浮到屏幕指定点（面板"悬浮到桌面" / Alt+拖出 / 管理窗口"添加"时调用）。
@@ -185,6 +440,8 @@ public sealed class FloatingButtonManager : IDisposable
         item.AnchorId = best.Id;
         item.AnchorDx = ax - br.Left;
         item.AnchorDy = ay - br.Top;
+        item.SnapSide = side;
+        item.SnapMemberId = null;
         item.X = ax;
         item.Y = ay;
         Log($"[ADD-SNAP] new={item.Id} -> best={best.Id} side={side} left={ax:F1} top={ay:F1}");
@@ -202,6 +459,8 @@ public sealed class FloatingButtonManager : IDisposable
             child.AnchorId = null;
             child.AnchorDx = 0;
             child.AnchorDy = 0;
+            child.SnapSide = 0;
+            child.SnapMemberId = null;
         }
 
         CloseWindowFor(item);
@@ -272,26 +531,49 @@ public sealed class FloatingButtonManager : IDisposable
         }
 
         item.BoundProcess = proc;
-        _byItemId.GetValueOrDefault(item.Id)?.ApplyVisibilityByProcess();
+        var win = _byItemId.GetValueOrDefault(item.Id);
+        if (win is not null) ApplyVisibilityAndRelayout(win);
         Changed?.Invoke();
     }
 
     public void Unbind(FloatingButtonItem item)
     {
         item.BoundProcess = null;
-        _byItemId.GetValueOrDefault(item.Id)?.ApplyVisibilityByProcess();
+        var win = _byItemId.GetValueOrDefault(item.Id);
+        if (win is not null) ApplyVisibilityAndRelayout(win);
         Changed?.Invoke();
     }
 
     public void SetShowLabel(FloatingButtonItem item, bool show)
     {
+        bool changed = item.ShowLabel != show;
         item.ShowLabel = show;
+   // 同步刷新按钮窗口上的标签显隐（此前管理器/管理窗口改开关只改内存字段，悬浮按钮视觉不变）
+        var win = _byItemId.GetValueOrDefault(item.Id);
+        win?.SetShowLabel(show);
+   // 标签显隐会改变窗口宽高：按新的实际尺寸重算同组锚定偏移，避免组内按钮互相重叠
+        if (changed && win is not null)
+        {
+            RelayoutGroupAfterSizeChange(item);
+        }
+        if (changed)
+        {
+            Changed?.Invoke();
+        }
     }
 
    /// <summary>前台进程变化时由 App 调用，重算每个按钮的可见性（绑定进程自动隐藏）。</summary>
     public void RefreshVisibilityForProcess(string? procName)
     {
-        foreach (var w in _windows) w.ApplyVisibilityByProcess();
+        foreach (var w in _windows.ToList()) ApplyVisibilityAndRelayout(w);
+    }
+
+    /// <summary>应用进程绑定可见性；从隐藏恢复为可见时按真实窗口尺寸重排所在组。</summary>
+    private void ApplyVisibilityAndRelayout(FloatingButtonWindow win)
+    {
+        bool wasVisible = win.Visibility == Visibility.Visible;
+        bool nowVisible = win.ApplyVisibilityByProcess();
+        if (!wasVisible && nowVisible) RelayoutGroupAfterSizeChange(win.Item);
     }
 
    /// <summary>鼠标钩子判断：某物理屏幕坐标是否落在某个可见悬浮按钮内（用于短路面板/手势逻辑）。</summary>
@@ -481,6 +763,8 @@ public sealed class FloatingButtonManager : IDisposable
         item.AnchorId = null;
         item.AnchorDx = 0;
         item.AnchorDy = 0;
+        item.SnapSide = 0;
+        item.SnapMemberId = null;
 
         if (parent is not null)
         {
@@ -492,6 +776,8 @@ public sealed class FloatingButtonManager : IDisposable
                 c.AnchorId = parent.Id;
                 c.AnchorDx = c.X - parent.X;
                 c.AnchorDy = c.Y - parent.Y;
+                c.SnapSide = InferSnapSide(c.AnchorDx, c.AnchorDy);
+                c.SnapMemberId = null;
                 _byItemId.GetValueOrDefault(c.Id)?.SetPositionDip(c.X, c.Y);
                 RelayoutFrom(c);
             }
@@ -503,11 +789,15 @@ public sealed class FloatingButtonManager : IDisposable
             newRoot.AnchorId = null;
             newRoot.AnchorDx = 0;
             newRoot.AnchorDy = 0;
+            newRoot.SnapSide = 0;
+            newRoot.SnapMemberId = null;
             foreach (var c in children.Skip(1))
             {
                 c.AnchorId = newRoot.Id;
                 c.AnchorDx = c.X - newRoot.X;
                 c.AnchorDy = c.Y - newRoot.Y;
+                c.SnapSide = InferSnapSide(c.AnchorDx, c.AnchorDy);
+                c.SnapMemberId = null;
             }
         }
 
@@ -583,6 +873,8 @@ public sealed class FloatingButtonManager : IDisposable
                     root.AnchorId = best.Id;
                     root.AnchorDx = rootAX - br.Left;
                     root.AnchorDy = rootAY - br.Top;
+                    root.SnapSide = bestSide;
+                    root.SnapMemberId = item.Id;
                     _byItemId.GetValueOrDefault(root.Id)?.SetPositionDip(rootAX, rootAY);
                     RelayoutFrom(root);
                 }
@@ -595,6 +887,8 @@ public sealed class FloatingButtonManager : IDisposable
                         root.AnchorDx = 0;
                         root.AnchorDy = 0;
                     }
+                    root.SnapSide = 0;
+                    root.SnapMemberId = null;
                 }
             }
         }
@@ -654,10 +948,14 @@ public sealed class FloatingButtonManager : IDisposable
             item.AnchorId = best.Id;
             item.AnchorDx = ax - br.Left;
             item.AnchorDy = ay - br.Top;
+            item.SnapSide = bestSide;
+            item.SnapMemberId = null;
             Log($"[ENDDETACH] SNAP best={best.Id} side={bestSide} left={ax:F1} top={ay:F1}");
         }
         else
         {
+            item.SnapSide = 0;
+            item.SnapMemberId = null;
             Log($"[ENDDETACH] FREE left={ax:F1} top={ay:F1}");
         }
     }
@@ -875,9 +1173,12 @@ public sealed class FloatingButtonManager : IDisposable
 
         AddItem("绑定到当前进程", () => BindToCurrentProcess(item));
 
+   // 已绑定时直接把进程名显示在菜单里，与悬浮按钮管理窗口「仅 xxx」保持一致
         var unbindTb = new TextBlock
         {
-            Text = "解除进程绑定",
+            Text = string.IsNullOrWhiteSpace(item.BoundProcess)
+                ? "解除进程绑定"
+                : $"解除进程绑定（{item.BoundProcess}）",
             FontSize = 12,
             Padding = new Thickness(16, 6, 16, 6),
             Cursor = Cursors.Hand,
@@ -908,10 +1209,10 @@ public sealed class FloatingButtonManager : IDisposable
         labelTb.MouseLeftButtonUp += (_2, _3) =>
         {
             bool next = !item.ShowLabel;
-            item.ShowLabel = next;
-            owner.SetShowLabel(next);
+   // 点击即关闭菜单（与其它菜单项一致），避免菜单继续遮挡标签/按钮
+            CloseContextMenu();
+   // 统一走管理器 setter：同步 item、按钮窗口显隐并触发 Changed 刷新管理窗口，避免两处状态分叉
             SetShowLabel(item, next);
-            labelTb.Text = (next ? "✓ " : "      ") + "显示文字";
         };
         panel.Children.Add(labelTb);
 
@@ -1040,7 +1341,13 @@ public sealed class FloatingButtonManager : IDisposable
             {
                 await _hooks.EditAction(a);
                 var fresh = _hooks.ResolveAction(a.Id);
-                if (fresh is not null) getWin()?.RefreshAction(fresh);
+                if (fresh is not null)
+                {
+                    var win = getWin();
+                    win?.RefreshAction(fresh);
+   // 动作改名可能改变标签文字宽度：同步重排同组，避免新标签与相邻按钮重叠
+                    if (win is not null) RelayoutGroupAfterSizeChange(win.Item);
+                }
             },
             RequestClose = item => Remove(item),
             CloseGroup = item => CloseGroup(item),

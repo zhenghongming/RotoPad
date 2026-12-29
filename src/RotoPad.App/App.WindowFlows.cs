@@ -39,6 +39,8 @@ public partial class App
             var existing = _activeSecondaryWindow;
             try
             {
+   // 钉住的面板保持可见时，先让出置顶位，避免把已有二级窗口再次挡住
+                UpdatePanelTopmostForOtherWindows();
                 TransientTopmost.BringToFront(existing);
             }
             catch (Exception ex)
@@ -61,6 +63,8 @@ public partial class App
 
         _activeSecondaryWindow = win;
         _lastSecondaryWindow = win;
+   // 钉住面板保持可见时临时让出置顶位，让新打开的二级窗口显示在面板之上
+        UpdatePanelTopmostForOtherWindows();
         win.Closed += (_, _) =>
         {
             if (ReferenceEquals(_activeSecondaryWindow, win))
@@ -72,6 +76,9 @@ public partial class App
             {
                 _lastSecondaryWindow = null;
             }
+
+   // 二级窗口全部关闭后，若钉住面板仍可见则恢复其置顶
+            UpdatePanelTopmostForOtherWindows();
         };
         return true;
     }
@@ -105,7 +112,9 @@ public partial class App
 
     private void OpenSettings(string? section = null)
     {
-        _panel?.Hide();
+   // 未钉住：保持旧行为隐藏面板；钉住：保留面板并临时让出置顶位（由 RegisterSecondaryWindow 协调）
+        HidePanelForExternalWindow();
+        UpdatePanelTopmostForOtherWindows();
         _xamlParseErrorCount = 0;
 
    // 设置窗口已开着（例如从黑名单热键再次唤起）→ 直接切到目标分区并置前。
@@ -498,6 +507,9 @@ public partial class App
 
    // 若设置窗口仍打开，重刷一览。
         SettingsHotkeyRefreshRequested?.Invoke(this, System.EventArgs.Empty);
+   // 动作快捷键/位置键在面板格子上有显示，同步刷新（含仍打开的分组管理窗口）
+        RefreshPanel();
+        RefreshOpenGroupManagerBadges();
     }
 
    /// <summary>App 在重映射热键后触发，设置窗口据此重刷一览。</summary>
@@ -506,7 +518,8 @@ public partial class App
    /// <summary>打开图标管理面板（设置页入口）。</summary>
     private void OpenIconManager()
     {
-        _panel?.Hide();
+        HidePanelForExternalWindow();
+        UpdatePanelTopmostForOtherWindows();
         _xamlParseErrorCount = 0;
         var w = new IconManagerWindow();
         TransientTopmost.Apply(w, _lastSecondaryWindow as Window);
@@ -515,7 +528,9 @@ public partial class App
 
     private void OpenGroupManage(bool selectRadialTab = false)
     {
-        _panel?.Hide();
+   // 未钉住：保持旧行为隐藏面板；钉住：保留面板并临时让出置顶位（由 RegisterSecondaryWindow 协调）
+        HidePanelForExternalWindow();
+        UpdatePanelTopmostForOtherWindows();
         _xamlParseErrorCount = 0;
         var w = new GroupManageWindow(_globalPage, _config, OnGroupManageSavedAsync, _recycleBin,
             radialCfg: _config.Radial, availableActions: _globalPage.Actions,
@@ -566,6 +581,10 @@ public partial class App
             Logger.Info($"分组管理：设置位置键：{action.Name}");
             EditActionPositionKey(action, w);
         };
+
+   // 分组管理窗口里改动动作页（拖拽/删除/改名/显隐/新建等）即时同步到仍打开（钉住）的动作面板，
+   // 避免管理工作台与面板各显示一份旧数据。
+        w.ActionPageChanged += (_, _) => RefreshPanelIfVisible();
 
    // .rpaction 分享包拖入分组管理窗口的动作页 → 经 ImportActionPackageFile 正确导入
    // （GroupManageWindow._page 与 _globalPage 为同一引用，导入后窗口即时同步显示，关窗时 OnGroupManageSaved 再落盘）。
@@ -627,21 +646,26 @@ public partial class App
         }
     }
 
-    private async Task<bool> OnGroupManageSavedAsync(ActionPage page)
+    private async Task<bool> OnGroupManageSavedAsync(ActionPage page, bool commitConfig)
     {
         _globalPage = page;
         bool saved = await SavePageAsync();
-   // ★ 轮盘槽位分配保存在 _config.Radial，必须一并落盘，
-   //    否则分组管理窗口里拖入轮盘的动作在重启后丢失（#209）
-        SaveConfigFireAndForget();
-   // 窗口内删除动作时配置里的悬浮按钮条目已被清掉，这里把残留窗口一并关掉
-        _floatingButtons?.PruneOrphanWindows();
-        RefreshPanel();
 
+   // 取消只丢弃轮盘/手势草稿，但运行配置可能已因动作删除/外观预览发生合法修改，关闭时仍要落盘
+        SaveConfigFireAndForget();
+        if (commitConfig)
+        {
+   // ★ 轮盘槽位/子动作/手势配置保存在 _config 中，保存并关闭时统一落盘一次
+   //    （子动作与轮盘编辑窗口内不再每次改动写盘），否则重启后丢失（#209）
    // ★ 分组管理窗口里可改「轮盘菜单全局热键 / 启用状态」，保存后必须重注册热键——
    //   此前这里只落盘配置不调用 ApplyTrigger，导致运行中仍是旧热键生效（清空后旧热键也还能触发），
    //   直到重启或去设置页保存一次才刷新。
-        ApplyTrigger();
+            ApplyTrigger();
+        }
+
+   // 窗口内删除动作时配置里的悬浮按钮条目已被清掉，这里把残留窗口一并关掉（动作页改动即时生效）
+        _floatingButtons?.PruneOrphanWindows();
+        RefreshPanel();
         return saved;
     }
 

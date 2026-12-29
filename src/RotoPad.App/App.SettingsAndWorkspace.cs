@@ -116,6 +116,11 @@ public partial class App
                     ToastType.Info, 3600);
             }
         }
+
+   // 设置里可能改了面板风格/透明度/行列：即时套用到仍打开（钉住）的面板并同步内容
+        ApplyPanelAppearance();
+        RefreshPanel();
+        RefreshOpenGroupManagerBadges();
     }
 
    /// <summary>

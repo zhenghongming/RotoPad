@@ -1,11 +1,13 @@
 <Window x:Class="RotoPad.App.Views.RadialSubActionEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="配置轮盘子动作" Width="520" Height="558"
+        Title="配置轮盘子动作" Width="820" Height="570"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         ShowInTaskbar="False"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        PreviewKeyDown="Window_PreviewKeyDown"
         Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="Microsoft YaHei UI" FontSize="{DynamicResource FontBody}"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
@@ -14,6 +16,11 @@
                             GlassFrameThickness="0" CornerRadius="{StaticResource RadiusLg}"
                             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <inf:ActionIconConverter x:Key="ActionIcon"/>
+        <inf:ActionHasIconConverter x:Key="ActionHasIcon"/>
+        <inf:FirstCharConverter x:Key="FirstChar"/>
+    </Window.Resources>
     <Border x:Name="FrameBorder" Background="{DynamicResource BgAppBrush}" BorderBrush="{DynamicResource ThemeBorderStrongBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}">
     <Grid>
         <Grid.RowDefinitions>
@@ -21,7 +28,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- 标题栏：改为无边框圆角统一风格；说明文字收进标题旁「?」提示，7 项全部直接可见无需滚动 -->
+        <!-- 标题栏：无边框圆角统一风格 -->
         <Border x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="{DynamicResource RadiusTopLg}" Padding="14,8,10,6">
             <Grid Background="Transparent">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -31,9 +38,9 @@
                             Margin="7,0,0,0" VerticalAlignment="Center" Cursor="Help"
                             ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
                         <Border.ToolTip>
-                            <ToolTip MaxWidth="330" Padding="10,8">
+                            <ToolTip MaxWidth="360" Padding="10,8">
                                 <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
-                                           Text="鼠标悬停在含子动作的轮盘动作项时，会以该项为中心展开子项；朝轮盘圆心方向留空，鼠标移回圆心即可退出。展开后移到具体子项上点击/松手触发。最多可配置 7 项。"/>
+                                           Text="左侧为可选动作，选中后点「→」移入右侧已选列表（也可双击添加）；右侧按顺序展示子动作，支持多选后点「←」移除，也可按住条目上下拖动或用「↑」「↓」调整顺序。鼠标悬停在含子动作的轮盘动作项时，会以该项为中心按此顺序展开子项。最多可配置 7 项；这里的改动先暂存在分组管理窗口，点「保存并关闭」后才生效，点「取消」全部放弃。"/>
                             </ToolTip>
                         </Border.ToolTip>
                         <TextBlock Text="?" FontSize="{DynamicResource FontCaption}" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"
@@ -45,25 +52,217 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" Margin="14,8,14,12">
+        <Grid x:Name="DialogContent" Grid.Row="1" Margin="14,8,14,12">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="SlotsPanel"/>
-            </ScrollViewer>
+            <!-- 双栏：左=可选动作，中=操作按钮，右=已选子动作（顺序即展开顺序） -->
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="240"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="0.92*" MinWidth="220"/>
+                </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Row="1" Margin="0,8,0,0">
-                <TextBlock x:Name="ValidationHintText" Visibility="Collapsed"
-                           FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource WarningBrush}"
-                           TextWrapping="Wrap" Margin="2,0,2,6"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="清空全部" Width="84" Height="30" Margin="0,0,8,0" Click="ClearAll_Click"/>
-                    <Button Content="完成" Width="84" Height="30" Click="Done_Click" IsDefault="True" Style="{StaticResource UiPrimaryButtonStyle}"/>
+                <!-- 左栏：可选动作 -->
+                <Border Grid.Column="0" Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}"
+                        BorderThickness="1" CornerRadius="{DynamicResource RadiusSm}" Padding="10">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <TextBlock Text="可选动作" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AvailableCountText" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextMutedBrush}"/>
+                        </Grid>
+
+                        <Grid Grid.Row="1" Margin="0,0,0,8">
+                            <TextBox x:Name="SearchBox" Height="28" Padding="8,0,8,0" VerticalContentAlignment="Center"
+                                     TextChanged="SearchBox_TextChanged"/>
+                            <TextBlock x:Name="SearchPlaceholder" Text="搜索动作名称或分组…" Margin="10,0,0,0"
+                                       VerticalAlignment="Center" IsHitTestVisible="False"
+                                       FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource TextMutedBrush}"/>
+                        </Grid>
+
+                        <ListBox x:Name="ActionList" Grid.Row="2" SelectionMode="Extended"
+                                 SelectionChanged="ActionList_SelectionChanged"
+                                 MouseDoubleClick="ActionList_MouseDoubleClick"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Background="Transparent" BorderThickness="0">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="2,1">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Width="22" Height="22" VerticalAlignment="Center">
+                                            <Image Source="{Binding Action, Converter={StaticResource ActionIcon}}" Width="22" Height="22" Stretch="Uniform"
+                                                   Visibility="{Binding Action, Converter={StaticResource ActionHasIcon}}"/>
+                                            <Border Background="{DynamicResource AccentBrush}" CornerRadius="{DynamicResource RadiusPill}"
+                                                    Visibility="{Binding Action, Converter={StaticResource ActionHasIcon}, ConverterParameter=inverse}">
+                                                <TextBlock Text="{Binding Name, Converter={StaticResource FirstChar}}"
+                                                           Foreground="{DynamicResource AccentForegroundBrush}"
+                                                           FontWeight="Bold" FontSize="{DynamicResource FontSmall}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="8,0,6,0"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding GroupDisplay}" VerticalAlignment="Center"
+                                                   FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextMutedBrush}"
+                                                   TextTrimming="CharacterEllipsis" MaxWidth="90"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock x:Name="EmptyAvailableText" Grid.Row="2" Visibility="Collapsed"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   TextAlignment="Center" Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="{DynamicResource FontSmall}" IsHitTestVisible="False"/>
+                    </Grid>
+                </Border>
+
+                <!-- 中间操作按钮：仅图标，收窄列宽把空间让给左右列表 -->
+                <StackPanel Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center" Margin="8,0,8,0">
+                    <Button x:Name="AddButton" Content="→" Width="36" Height="30" Margin="0,0,0,6"
+                            FontSize="16" Click="Add_Click" ToolTip="添加：把左侧选中的动作移入右侧已选子动作（也可双击添加）"
+                            Style="{StaticResource UiPrimaryButtonStyle}"/>
+                    <Button x:Name="RemoveButton" Content="←" Width="36" Height="30" Margin="0,0,0,14"
+                            FontSize="16" Click="Remove_Click" ToolTip="移除：把右侧选中的子动作移回左侧（支持多选移除）"/>
+                    <Button x:Name="UpButton" Content="↑" Width="36" Height="30" Margin="0,0,0,6"
+                            FontSize="16" Click="Up_Click" ToolTip="上移：调整选中子动作的展开顺序"/>
+                    <Button x:Name="DownButton" Content="↓" Width="36" Height="30"
+                            FontSize="16" Click="Down_Click" ToolTip="下移：调整选中子动作的展开顺序"/>
                 </StackPanel>
-            </StackPanel>
+
+                <!-- 右栏：已选子动作 -->
+                <Border Grid.Column="2" Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}"
+                        BorderThickness="1" CornerRadius="{DynamicResource RadiusSm}" Padding="10">
+                    <Grid x:Name="SelectedCardGrid">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <TextBlock Text="已选子动作（按展开顺序）" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="SelectedCountText" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextMutedBrush}"/>
+                        </Grid>
+
+                        <ListBox x:Name="SelectedList" Grid.Row="1" SelectionMode="Extended"
+                                 SelectionChanged="SelectedList_SelectionChanged"
+                                 MouseDoubleClick="SelectedList_MouseDoubleClick"
+                                 PreviewMouseLeftButtonDown="SelectedList_PreviewMouseLeftButtonDown"
+                                 PreviewMouseMove="SelectedList_PreviewMouseMove"
+                                 PreviewMouseLeftButtonUp="SelectedList_PreviewMouseLeftButtonUp"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Background="Transparent" BorderThickness="0">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="2,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="22" Height="22" VerticalAlignment="Center"
+                                                CornerRadius="{DynamicResource RadiusPill}" Background="{DynamicResource AccentSoftBrush}"
+                                                BorderBrush="{DynamicResource AccentBorderBrush}" BorderThickness="1">
+                                            <TextBlock Text="{Binding Order}" FontSize="{DynamicResource FontCaption}" FontWeight="Bold"
+                                                       Foreground="{DynamicResource AccentBrush}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Grid Grid.Column="1" Width="22" Height="22" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <Image Source="{Binding Action, Converter={StaticResource ActionIcon}}" Width="22" Height="22" Stretch="Uniform"
+                                                   Visibility="{Binding Action, Converter={StaticResource ActionHasIcon}}"/>
+                                            <Border Background="{DynamicResource AccentBrush}" CornerRadius="{DynamicResource RadiusPill}"
+                                                    Visibility="{Binding Action, Converter={StaticResource ActionHasIcon}, ConverterParameter=inverse}">
+                                                <TextBlock Text="{Binding Name, Converter={StaticResource FirstChar}}"
+                                                           Foreground="{DynamicResource AccentForegroundBrush}"
+                                                           FontWeight="Bold" FontSize="{DynamicResource FontSmall}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Grid.Column="2" Text="{Binding Name}" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="3" Text="≡" VerticalAlignment="Center" Margin="6,0,2,0"
+                                                   FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextMutedBrush}"
+                                                   ToolTip="按住条目上下拖动可调整顺序"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock x:Name="EmptySelectedText" Grid.Row="1"
+                                   Text="从左侧选择动作后点击「→」添加&#x0a;（最多 7 项，右侧顺序即展开顺序；可多选移除、按住拖动排序）"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource FontSmall}"
+                                   IsHitTestVisible="False" TextWrapping="Wrap"/>
+
+                        <!-- 拖拽排序插入位置指示横线（仅拖动期间显示，松手后才提交顺序） -->
+                        <Border x:Name="DropIndicator" Grid.Row="1" Height="2" Margin="4,0,4,0"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Top"
+                                Background="{DynamicResource AccentBrush}" CornerRadius="1"
+                                Visibility="Collapsed" IsHitTestVisible="False"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <Grid Grid.Row="1" Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="ValidationHintText" Grid.Column="0" Visibility="Collapsed"
+                           FontSize="{DynamicResource FontSmall}" Foreground="{DynamicResource WarningBrush}"
+                           TextWrapping="Wrap" Margin="2,0,12,0" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="ClearAllButton" Content="清空全部" Width="84" Height="30" Click="ClearAll_Click"
+                            ToolTip="清空已选子动作（先暂存在草稿；点「保存并关闭」后才生效）"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- 拖动期间的透明捕获层：屏蔽列表项悬停/选中变化，由它统一接收移动与松开 -->
+            <Border x:Name="DragOverlay" Grid.Row="0" Grid.RowSpan="2" Background="Transparent"
+                    Visibility="Collapsed" Panel.ZIndex="80"
+                    MouseMove="DragOverlay_MouseMove"
+                    MouseLeftButtonUp="DragOverlay_MouseLeftButtonUp"
+                    LostMouseCapture="DragOverlay_LostMouseCapture"/>
+
+            <!-- 跟随鼠标的半透明拖动项（图标 + 名称） -->
+            <Border x:Name="DragItemGhost" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="90"
+                    Visibility="Collapsed" IsHitTestVisible="False" Opacity="0.78"
+                    Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1" CornerRadius="{DynamicResource RadiusSm}" Padding="8,4"
+                    HorizontalAlignment="Left" VerticalAlignment="Top">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="DragGhostTransform"/>
+                </Border.RenderTransform>
+                <StackPanel Orientation="Horizontal">
+                    <Grid Width="20" Height="20" Margin="0,0,6,0">
+                        <Image x:Name="DragGhostIcon" Width="20" Height="20" Stretch="Uniform"/>
+                        <Border x:Name="DragGhostFallback" Background="{DynamicResource AccentBrush}"
+                                CornerRadius="{DynamicResource RadiusPill}">
+                            <TextBlock x:Name="DragGhostLetter" Foreground="{DynamicResource AccentForegroundBrush}"
+                                       FontWeight="Bold" FontSize="{DynamicResource FontSmall}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                    <TextBlock x:Name="DragGhostName" VerticalAlignment="Center" MaxWidth="180"
+                               TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
     </Border>

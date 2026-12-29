@@ -701,6 +701,9 @@ public partial class App : System.Windows.Application
         Logger.Info("启动完成，触发方式=" + _config.Trigger);
         ShowStartupNotices();
 
+   // 启动后延迟自动检查更新（仅提醒，不自动下载/安装；可在 设置 → 关于 关闭）
+        _ = AutoCheckUpdatesOnStartupAsync();
+
    // 空闲时预热轮盘常驻窗口（离屏待机 + 首帧），避免呼出时创建分层窗口的轻微停顿
         if (_config.RadialMenuEnabled)
         {
@@ -865,6 +868,17 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         Logger.Info("RotoPad 退出");
+
+   // 先把在途动作/C# 脚本宿主取消并结束，避免主进程退出后子进程仍锁定 RotoPad.exe/RotoPad.dll 导致更新覆盖失败
+        try
+        {
+            int cancelled = (_launcher?.CancelAll() ?? 0) + ViewModels.ComboEditorViewModel.CancelAllRuns();
+            if (cancelled > 0) Logger.Info($"退出前已取消 {cancelled} 个在途动作");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "退出前取消在途动作失败");
+        }
 
         try
         {
@@ -1113,7 +1127,9 @@ public partial class App : System.Windows.Application
             if (_radial.HandleOverlayKey(key)) return true;
         }
 
-        if (vk == 0x1B && _panel is not null && _panel.IsVisible && !_panel.IsActive)
+   // 仅当本应用没有其它窗口处于激活态时才把 Esc 路由给非激活面板；
+   // 否则用户在设置/分组管理/分组管理器/动作编辑器里按 Esc 会误取消钉住。
+        if (vk == 0x1B && _panel is not null && _panel.IsVisible && !_panel.IsActive && !IsOtherRotoPadWindowActive())
         {
             return _panel.HandleOverlayKey(System.Windows.Input.Key.Escape);
         }
@@ -2044,6 +2060,7 @@ public partial class App : System.Windows.Application
 
         _ = SavePageAsync();
         RefreshActionHotkeys();
+        RefreshPanel();
         RefreshOpenGroupManagerBadges();
         _tray.ShowBalloon("RotoPad",
             string.IsNullOrWhiteSpace(newCombo)
@@ -2129,9 +2146,25 @@ public partial class App : System.Windows.Application
    // 否则 _currentGroup 会一直指向一个面板不再显示的页（整页空白，新建动作落点也会跑偏）。
         NormalizeCurrentGroup();
 
-        if (_panel is not null)
+        if (_panel is null) return;
+
+        string contextLabel = BuildContextLabel(
+            _contextSvc?.CurrentProcessName,
+            ContextPageMatcher.Match(_contextSvc?.CurrentProcessName, _config.ContextPages));
+
+   // 尽量就地刷新已有 VM（保留搜索框/当前分组/展开状态），避免钉住面板在
+   // 分组管理改动、保存动作、改快捷键后整块重建导致状态丢失或闪烁。
+        if (_panel.DataContext is QuickPanelViewModel vm)
         {
-            _panel.DataContext = new QuickPanelViewModel(_globalPage, _config, _currentGroup);
+            vm.Reload(_globalPage, _config, _currentGroup);
+            vm.ContextLabel = contextLabel;
+        }
+        else
+        {
+            _panel.DataContext = new QuickPanelViewModel(_globalPage, _config, _currentGroup)
+            {
+                ContextLabel = contextLabel
+            };
         }
     }
 
@@ -2159,31 +2192,37 @@ public partial class App : System.Windows.Application
     {
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
             if (_globalPage is null) return;
 
-            ActionBase concrete = isSimple
-                ? new SimpleAction { Name = "新动作", Id = Guid.NewGuid().ToString(), Group = _currentGroup }
-                : new ComboAction { Name = "新组合动作", Id = Guid.NewGuid().ToString(), Group = _currentGroup, Icon = "builtin:folder" };
+            using (BeginPanelDialogScope())
+            {
+                ActionBase concrete = isSimple
+                    ? new SimpleAction { Name = "新动作", Id = Guid.NewGuid().ToString(), Group = _currentGroup }
+                    : new ComboAction { Name = "新组合动作", Id = Guid.NewGuid().ToString(), Group = _currentGroup, Icon = "builtin:folder" };
 
    // 落在点击的格子：设置槽位位置（若被占用则顺延到下一个空闲槽）
-            var vm = _panel?.DataContext as QuickPanelViewModel;
-            int cols = vm?.Columns ?? _config.PanelColumns;
-            int slot = pos.Row * cols + pos.Col;
-            var groupActions = _globalPage.Actions
-                .Where(a => (string.IsNullOrWhiteSpace(a.Group) && _currentGroup == null) ||
-                            a.Group == _currentGroup)
-                .ToList();
-            var used = new HashSet<int>(groupActions.Where(a => a.Position.HasValue).Select(a => a.Position!.Value));
-            while (used.Contains(slot)) slot++;
+                var vm = _panel?.DataContext as QuickPanelViewModel;
+                int cols = vm?.Columns ?? _config.PanelColumns;
+                int slot = pos.Row * cols + pos.Col;
+                var groupActions = _globalPage.Actions
+                    .Where(a => (string.IsNullOrWhiteSpace(a.Group) && _currentGroup == null) ||
+                                a.Group == _currentGroup)
+                    .ToList();
+                var used = new HashSet<int>(groupActions.Where(a => a.Position.HasValue).Select(a => a.Position!.Value));
+                while (used.Contains(slot)) slot++;
 
-            concrete.Position = slot;
-            _globalPage.Actions.Add(concrete);
+                concrete.Position = slot;
+                _globalPage.Actions.Add(concrete);
 
-            if (isSimple)
-                OpenSimpleActionEditor((SimpleAction)concrete, isNew: true);
-            else
-                OpenComboEditor((ComboAction)concrete, isNew: true);
+                bool nested = _activeSecondaryWindow is not null;
+                if (isSimple)
+                    OpenSimpleActionEditor((SimpleAction)concrete, isNew: true, nested);
+                else
+                    OpenComboEditor((ComboAction)concrete, isNew: true, nested);
+            }
+
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 

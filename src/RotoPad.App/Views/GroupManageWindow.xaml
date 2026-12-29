@@ -219,7 +219,7 @@
                     <Border.ToolTip>
                         <ToolTip MaxWidth="360" Padding="10,8">
                             <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
-                                       Text="此区域的编辑即时生效，无需点击下方“保存”（保存仅作用于下方轮盘与手势设置）。轮盘扇区可直接拖拽调换：拖到已有动作的位置则互换，拖到空位则移入。"/>
+                                       Text="动作页区域的编辑即时生效；下方轮盘扇区、子动作、轮盘与手势设置需点「保存并关闭」才生效，点「取消」会全部丢弃且不写入配置。轮盘扇区可直接拖拽调换：拖到已有动作的位置则互换，拖到空位则移入。"/>
                         </ToolTip>
                     </Border.ToolTip>
                     <TextBlock Text="?" FontSize="{DynamicResource FontCaption}" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"
@@ -708,7 +708,7 @@
 
         </Grid>
 
-        <!-- ===== 底部操作栏（仅保存/取消：上方动作页编辑即时生效，无需保存） ===== -->
+        <!-- ===== 底部操作栏（保存并关闭提交下方轮盘/子动作/手势草稿；取消丢弃；上方动作页编辑即时生效） ===== -->
         <Grid Grid.Row="4" Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -718,10 +718,10 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button Content="保存并关闭" Width="90" Height="28" Margin="0,0,6,0"
                         Click="SaveAndClose_Click" IsDefault="True"
-                        ToolTip="把下方轮盘与手势设置写回配置并保存。上方动作页区域的编辑已即时生效，无需保存。"
+                        ToolTip="提交下方轮盘扇区、子动作、轮盘与手势设置并保存配置（只在此时写盘一次）。上方动作页区域的编辑已即时生效，无需保存。"
                         Style="{StaticResource UiPrimaryButtonStyle}"/>
                 <Button Content="取消" Width="60" Height="28" Click="Cancel_Click"
-                        ToolTip="丢弃下方轮盘与手势设置的改动。上方动作页区域的编辑已即时生效，不受影响。"
+                        ToolTip="丢弃下方轮盘扇区、子动作、轮盘与手势设置的改动，不写入配置。上方动作页区域的编辑已即时生效，不受影响。"
                         Style="{StaticResource TinyButtonStyle}"/>
             </StackPanel>
         </Grid>

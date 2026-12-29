@@ -15,6 +15,30 @@ namespace RotoPad.App.Infrastructure;
 /// </summary>
 public static class BuildStamp
 {
+   /// <summary>应用版本号（去掉前导 v 与 +构建元数据，保留 -预发布后缀 如 <c>0.2.0-beta.1</c>，以便预发布版能收到正式版更新提示）；拿不到时回退程序集版本。</summary>
+    public static string Version
+    {
+        get
+        {
+            try
+            {
+                var info = typeof(BuildStamp).Assembly
+                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+                if (!string.IsNullOrWhiteSpace(info))
+                {
+                    string s = RotoPad.Core.Models.UpdateVersion.Normalize(info);
+                    if (s.Length > 0) return s;
+                }
+            }
+            catch
+            {
+            }
+
+            var v = typeof(BuildStamp).Assembly.GetName().Version;
+            return v is null ? "0.0.0" : $"{v.Major}.{v.Minor}.{v.Build}";
+        }
+    }
+
    /// <summary>提交号（取 <c>1.0.0+abc1234</c> 里 + 后面那一段；拿不到返回空串）。</summary>
     public static string Commit
     {

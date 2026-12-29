@@ -229,6 +229,54 @@ public class RadialMenuConfig
    /// <summary>清除某槽位子动作配置。</summary>
     public void ClearSubActions(RadialRing ring, int index) => SubActions.Remove(SlotKey(ring, index));
 
+   /// <summary>深拷贝一份配置，供编辑窗口在「工作副本」上修改（保存才写回运行配置，取消即丢弃）。</summary>
+    public RadialMenuConfig Clone()
+    {
+        var copy = new RadialMenuConfig();
+        copy.CopyFrom(this);
+        return copy;
+    }
+
+   /// <summary>把另一份配置的全部字段（含各圈槽位与子动作）深拷贝写入当前实例。</summary>
+    public void CopyFrom(RadialMenuConfig other)
+    {
+        if (other is null) throw new ArgumentNullException(nameof(other));
+
+        TriggerButton = other.TriggerButton;
+        RingSize = other.RingSize;
+        TimeoutMs = other.TimeoutMs;
+        OuterRing16 = other.OuterRing16;
+        ThirdRingEnabled = other.ThirdRingEnabled;
+        HideLabelIfIcon = other.HideLabelIfIcon;
+        ConstrainToScreen = other.ConstrainToScreen;
+        AutoMovePointer = other.AutoMovePointer;
+        WheelStyle = other.WheelStyle;
+        OuterTextLayout = other.OuterTextLayout;
+        PanelOpacity = other.PanelOpacity;
+        Wheel3DStyle = other.Wheel3DStyle;
+        HoloParallaxTilt = other.HoloParallaxTilt;
+
+        Inner = CloneRingMap(other.Inner);
+        Outer = CloneRingMap(other.Outer);
+        Third = CloneRingMap(other.Third);
+        Extension = CloneRingMap(other.Extension);
+        SubActions = CloneSubActions(other.SubActions);
+    }
+
+    private static Dictionary<int, string?> CloneRingMap(Dictionary<int, string?>? source)
+        => source is null ? new Dictionary<int, string?>() : new Dictionary<int, string?>(source);
+
+    private static Dictionary<string, List<string>> CloneSubActions(Dictionary<string, List<string>>? source)
+    {
+        var copy = new Dictionary<string, List<string>>();
+        if (source is null) return copy;
+        foreach (var (key, value) in source)
+        {
+            copy[key] = value is null ? new List<string>() : new List<string>(value);
+        }
+        return copy;
+    }
+
    /// <summary>
    /// 校验候选子动作 Id 是否与同父槽位的其它子动作槽位重复。
    /// 返回已存在的重复槽位索引（0..Count-1）；无重复或候选为空返回 -1。

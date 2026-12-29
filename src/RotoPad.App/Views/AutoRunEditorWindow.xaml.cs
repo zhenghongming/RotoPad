@@ -5,7 +5,7 @@ using RotoPad.Core.Models;
 namespace RotoPad.App.Views;
 
 /// <summary>自动运行任务编辑器（新增/编辑共用；结果通过 Result 返回克隆对象）。</summary>
-public partial class AutoRunEditorWindow : Window
+public partial class AutoRunEditorWindow : Window, IUnsavedChangesGuard
 {
     private readonly AutoRunTask _working;
     private readonly string _baseline;
@@ -17,6 +17,9 @@ public partial class AutoRunEditorWindow : Window
 
    /// <summary>编辑器结果（克隆后的任务）；取消时为 null。</summary>
     public AutoRunTask? Result { get; private set; }
+
+    public bool HasUnsavedChanges => Result is null
+        && !string.Equals(_baseline, System.Text.Json.JsonSerializer.Serialize(_working, SnapshotJson), StringComparison.Ordinal);
 
     public AutoRunEditorWindow(AutoRunTask existing, IEnumerable<(string Id, string Name)> actions, bool isNew = false)
     {

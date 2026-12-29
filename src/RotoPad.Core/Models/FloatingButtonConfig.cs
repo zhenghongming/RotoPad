@@ -61,6 +61,18 @@ public class FloatingButtonItem
    /// <summary>相对锚点左上角的偏移 X（锚点移动时本按钮跟随，保持相对位置）。</summary>
     public double AnchorDx { get; set; }
 
-   /// <summary>相对锚点左上角的偏移 Y。</summary>
+    /// <summary>相对锚点左上角的偏移 Y。</summary>
     public double AnchorDy { get; set; }
+
+    /// <summary>
+    /// 本次吸附贴靠边：1=右侧、2=下方、3=左侧、4=上方；0=无贴靠信息（自由/斜向偏移，保持旧行为）。
+    /// 仅运行期使用（Items 本身不落盘），用于父项尺寸变化时按真实贴靠边重排。
+    /// </summary>
+    public int SnapSide { get; set; }
+
+    /// <summary>
+    /// 当组根是通过某个成员吸附到 SnapSide 指定边时，记录该成员 Id；
+    /// 为空或等于自身 Id 表示锚定关系直接作用在本按钮上。
+    /// </summary>
+    public string? SnapMemberId { get; set; }
 }

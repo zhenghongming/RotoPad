@@ -48,10 +48,9 @@ public partial class GroupManageWindow : Window
 {
     private readonly ActionPage _page;
     private readonly AppConfig _config;
-    private readonly Func<ActionPage, Task<bool>> _onSaved;
+    private readonly Func<ActionPage, bool, Task<bool>> _onSaved;
     private readonly RecycleBinService _recycleBin;
-   // 轮盘 / 手势设置在窗口打开时的取值（「取消」时还原；动作页区域的编辑不在此列）
-    private readonly GroupSettingsSnapshot _settingsAtOpen = null!;
+   // 点「取消」时丢弃轮盘 / 手势草稿（不动运行配置）；动作页区域的编辑即时生效，不回滚
     private bool _cancelRequested;
    // 面板外观（透明度 / 主题）改动后即时应用到中键面板；图标管理由 App 打开
     private readonly Action? _onAppearanceChanged;
@@ -59,7 +58,11 @@ public partial class GroupManageWindow : Window
     private GroupManageViewModel _vm = null!;
 
    // ---- 轮盘编辑状态 ----
+   // 窗口内修改的是「工作副本」（草稿）：左侧预览/扇区/子动作/设置都只写草稿，
+   // 点「保存并关闭」才把草稿一次性写回 _liveRadialCfg（运行中的配置），点「取消」直接丢弃草稿。
+    private readonly RadialMenuConfig? _liveRadialCfg;
     private readonly RadialMenuConfig? _radialCfg;
+    private readonly MouseGestureConfig _gestureCfg = null!;
     private readonly Dictionary<string, ActionBase> _actionById = new();
     private const double RadialCanvasSize = 400;
 
@@ -181,7 +184,7 @@ public partial class GroupManageWindow : Window
         "末尾", "回车", "后退", "关闭窗口"
     };
 
-    public GroupManageWindow(ActionPage page, AppConfig config, Func<ActionPage, Task<bool>> onSaved, RecycleBinService recycleBin,
+    public GroupManageWindow(ActionPage page, AppConfig config, Func<ActionPage, bool, Task<bool>> onSaved, RecycleBinService recycleBin,
                             RadialMenuConfig? radialCfg = null, IEnumerable<ActionBase>? availableActions = null,
                             Action? onAppearanceChanged = null, Action? openIconManager = null)
     {
@@ -195,11 +198,14 @@ public partial class GroupManageWindow : Window
         _config = config;
         _onSaved = onSaved;
         _recycleBin = recycleBin;
-        _radialCfg = radialCfg;
+        _liveRadialCfg = radialCfg;
+        _radialCfg = radialCfg?.Clone();
+        _gestureCfg = _config.MouseGestures.Clone();
         _onAppearanceChanged = onAppearanceChanged;
         _openIconManager = openIconManager;
 
         _vm = new GroupManageViewModel(page, config);
+        _vm.PageChanged += (_, _) => ActionPageChanged?.Invoke(this, EventArgs.Empty);
         DataContext = _vm;
         GroupGridsHost.LayoutTransform = _actionPageScale;
 
@@ -209,6 +215,8 @@ public partial class GroupManageWindow : Window
             foreach (var a in availableActions)
                 _actionById[a.Id] = a;
         }
+   // 清理旧版本可能遗留的悬空引用（动作已不存在）：运行配置与草稿一并处理，避免打开后仍显示空槽位/无效手势
+        PruneOrphanReferencesOnOpen();
 
    // 初始化面板外观控件（透明度 / 主题 / 图标管理）
         InitPanelAppearanceUI();
@@ -219,9 +227,6 @@ public partial class GroupManageWindow : Window
    // 初始化鼠标手势设置控件
         InitGestureSettingsUI();
 
-   // 记下轮盘 / 手势设置在打开时的取值：点「取消」时据此还原（其中一部分为了预览已被直接写进配置对象）
-        _settingsAtOpen = GroupSettingsSnapshot.Capture(_config);
-
    // 有动作在所在分组里放不下、被分流到了别的分组 → 提示用户它去了哪里
         _vm.OverflowRelocated += OnOverflowRelocated;
 
@@ -231,22 +236,19 @@ public partial class GroupManageWindow : Window
         if (_radialCfg is not null)
             BuildRadialSectors();
 
-   // 关窗时落盘，而且只在这里落盘一次（动作页区域的改动即时生效，关窗时统一写盘）。
-   // 「保存并关闭」与右上角关闭：把界面上的轮盘 / 手势设置写回配置再保存；
-   // 「取消」：先把这部分设置还原成打开时的取值再保存——此前两条路都无条件 Flush，取消等于保存。
+   // 关窗时落盘：动作页区域的改动即时生效，关窗时统一写盘。
+   // 「保存并关闭」/ 右上角 ×：把界面值刷进草稿，再把草稿一次性提交到运行配置（轮盘/扇区/子动作/手势）并保存；
+   // 「取消」：不提交草稿、不写配置落盘——运行中的轮盘/热键/手势保持打开窗口前的状态。
         Closing += (_, _) =>
         {
             if (_cancelRequested)
             {
-                _settingsAtOpen.Restore(_config);
-            }
-            else
-            {
-                FlushRadialSettings();
-                FlushGestureSettings();
+                _ = _onSaved(_page, false);
+                return;
             }
 
-            _ = _onSaved(_page);
+            CommitSettingsDraft();
+            _ = _onSaved(_page, true);
         };
 
    // 界面深浅色调切换时刷新由代码构造的文字（布局提示里的数字颜色来自主题 Token）
@@ -718,7 +720,20 @@ public partial class GroupManageWindow : Window
             BuildRadialSectors();
     }
 
-   /// <summary>将所有 UI 控件的当前值写入配置对象（仅在「保存并关闭」时调用）。</summary>
+   /// <summary>
+   /// 把界面控件值刷进草稿，再把草稿一次性写回运行配置（仅「保存并关闭」/ 右上角关闭时调用）。
+   /// 草稿通过深拷贝提交，之后窗口内对象与运行配置互不影响。
+   /// </summary>
+    private void CommitSettingsDraft()
+    {
+        FlushRadialSettings();
+        FlushGestureSettings();
+        if (_radialCfg is not null)
+            _liveRadialCfg?.CopyFrom(_radialCfg);
+        _config.MouseGestures.CopyFrom(_gestureCfg);
+    }
+
+   /// <summary>将所有 UI 控件的当前值写入草稿（仅在「保存并关闭」时调用）。</summary>
     private void FlushRadialSettings()
     {
         if (_radialCfg is null) return;
@@ -759,10 +774,10 @@ public partial class GroupManageWindow : Window
    //  鼠标手势设置面板初始化与读写
    // ================================================================
 
-   /// <summary>将鼠标手势配置初始值读入 UI 控件（不立即写回，保存时才 Flush）。</summary>
+   /// <summary>将手势草稿初值读入 UI 控件（不写回运行配置，保存时才 Flush）。</summary>
     private void InitGestureSettingsUI()
     {
-        var g = _config.MouseGestures;
+        var g = _gestureCfg;
         GestureEnabledCheck.IsChecked = g.Enabled;
         GestureTriggerCombo.ItemsSource = System.Enum.GetValues<GestureTriggerButton>();
         GestureTriggerCombo.SelectedItem = g.TriggerButton;
@@ -770,10 +785,10 @@ public partial class GroupManageWindow : Window
         GestureMoveText.Text = g.MinMovement.ToString();
     }
 
-   /// <summary>将 UI 控件当前值写入鼠标手势配置（仅在「保存并关闭」或关闭时调用）。</summary>
+   /// <summary>将 UI 控件当前值写入手势草稿（仅在「保存并关闭」时调用）。</summary>
     private void FlushGestureSettings()
     {
-        var g = _config.MouseGestures;
+        var g = _gestureCfg;
         g.Enabled = GestureEnabledCheck.IsChecked == true;
         if (GestureTriggerCombo.SelectedItem is GestureTriggerButton btn)
         {
@@ -792,10 +807,10 @@ public partial class GroupManageWindow : Window
         }
     }
 
-   /// <summary>打开手势绑定管理窗口（直接编辑 _config.MouseGestures.Gestures 同一实例）。</summary>
+   /// <summary>打开手势绑定管理窗口（编辑草稿的绑定表；保存并关闭时才提交到运行配置）。</summary>
     private void ManageGestureBindings_Click(object sender, RoutedEventArgs e)
     {
-        var w = new GestureBindingsWindow(_config.MouseGestures.Gestures, _actionById.Values)
+        var w = new GestureBindingsWindow(_gestureCfg.Gestures, _actionById.Values)
         {
             Owner = this
         };
@@ -858,9 +873,8 @@ public partial class GroupManageWindow : Window
     {
         var selected = WheelStyleCombo.SelectedItem as RadialWheelThemeProfile;
 
-   // 立即同步到配置对象（与 3D 样式一致）：右键/热键呼出的轮盘每次按 _config.Radial.WheelStyle 重建，
-   // 此前这里只改左侧预览，要等「保存并关闭」FlushRadialSettings 才写回配置，
-   // 导致窗口开着时切换风格后呼出轮盘仍是旧风格。点「取消」时由 _settingsAtOpen.Restore 还原。
+   // 立即同步到工作副本（与 3D 样式一致）：切换下拉后左侧预览即时按新风格重绘；
+   // 只有点「保存并关闭」才会写回运行配置，点「取消」丢弃。
         if (selected is not null && _radialCfg is not null)
         {
             _radialCfg.WheelStyle = selected.Id;
@@ -1151,10 +1165,11 @@ public partial class GroupManageWindow : Window
             ExtOuterR = dR4
         };
 
-        (bool HasAction, string Name, bool HasIcon) SlotInfo((RadialRing Ring, int Index) key)
+        (bool HasAction, string Name, bool HasIcon, int SubActionCount) SlotInfo((RadialRing Ring, int Index) key)
         {
             var act = TryResolveAction(GetSectorActionId(new SectorData { Ring = key.Ring, Index = key.Index }));
-            return (act is not null, act?.Name ?? string.Empty, act is not null && ActionHasIconConverter.HasIconStatic(act));
+            // 预览模式由 Render3DPreviewSlotContent 统一挂接可热更新的图标/文字/子动作角标
+            return (act is not null, act?.Name ?? string.Empty, act is not null && ActionHasIconConverter.HasIconStatic(act), 0);
         }
 
         switch (style3D)
@@ -2175,7 +2190,7 @@ public partial class GroupManageWindow : Window
         Close();
     }
 
-   /// <summary>「取消」：丢弃轮盘 / 手势设置的改动（还原成打开时的取值）。动作页区域的编辑是即时生效的，不回滚。</summary>
+   /// <summary>「取消」：丢弃轮盘/扇区/子动作/手势草稿（运行配置不受影响，不写配置落盘）。动作页区域的编辑是即时生效的，不回滚。</summary>
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         _cancelRequested = true;
@@ -2238,7 +2253,8 @@ public partial class GroupManageWindow : Window
             RegisterAction(action);
             _vm.Rebuild();
    // 立即落盘：还原后动作已离开回收站，页面不保存的话此时崩溃就两边都没有了
-            return await _onSaved(_page);
+   // 这里只保存动作页，不提交窗口内尚未确认的轮盘/手势草稿。
+            return await _onSaved(_page, false);
         });
         TransientTopmost.Apply(w, this);
         w.ShowDialog();
@@ -2380,9 +2396,9 @@ public partial class GroupManageWindow : Window
 
             var removed = _vm.DeleteGroup(idx);
 
-   // 一整页的动作一起清引用（否则轮盘/手势会留一串悬空链接）
+   // 一整页的动作一起清引用（轮盘/手势只清草稿；其余配置即时清理）
             var cleanup = removed.Count > 0
-                ? ActionReferenceCleaner.Purge(_config, removed)
+                ? PurgeDeletedActionReferences(removed)
                 : new ActionReferenceCleaner.Result();
             foreach (var a in removed) _actionById.Remove(a.Id);
             RefreshRadialSectors();
@@ -2458,7 +2474,7 @@ public partial class GroupManageWindow : Window
 
             if (isNew)
             {
-                var purge = ActionReferenceCleaner.Purge(_config, action);
+                var purge = PurgeDeletedActionReferences(new[] { action });
                 if (purge.Changed)
                 {
                     Logger.Info($"GroupManage: 取消新建「{action.Name}」→ {purge.Summary}");
@@ -2554,7 +2570,122 @@ public partial class GroupManageWindow : Window
     /// </summary>
     public void RefreshActionBadges()
     {
+   // 先让动作索引与共享的 _page.Actions 保持一致（外部面板可能新增/删除了动作）
+        var validIds = new HashSet<string>(
+            _page.Actions.Where(a => a is not null && !string.IsNullOrEmpty(a.Id)).Select(a => a.Id),
+            StringComparer.Ordinal);
+        foreach (string staleKey in _actionById.Keys.Where(k => !validIds.Contains(k)).ToList())
+        {
+            _actionById.Remove(staleKey);
+        }
+        foreach (var a in _page.Actions) RegisterAction(a);
+
+   // 外部（如仍开着的钉住面板）删除了动作时，草稿里可能还留着指向这些动作的槽位/手势引用；
+   // 在刷新前先按当前动作页实际存在的动作 Id 清理草稿，避免「保存并关闭」时把悬空引用写回运行配置。
+        PruneOrphanDraftReferences();
         _vm.Rebuild();
+        RefreshRadialSectors();
+    }
+
+   /// <summary>
+   /// 删除动作时的引用清理：悬浮按钮/事件触发/自动运行/文本指令/最近使用仍属于即时生效区，直接清理运行配置 _config；
+   /// 轮盘槽位/子动作与鼠标手势属于本窗口草稿，只清理草稿 _radialCfg / _gestureCfg——
+   /// 保存并关闭时由草稿统一提交，取消时草稿丢弃且运行配置完全未被触碰。
+   /// </summary>
+    private ActionReferenceCleaner.Result PurgeDeletedActionReferences(IEnumerable<ActionBase> removed)
+    {
+        var list = removed.Where(a => a is not null).ToList();
+   // 动作页删除是即时生效的；运行配置里的轮盘/手势引用也必须同步清理，否则取消后运行配置仍指向已删动作
+        var cleanup = ActionReferenceCleaner.Purge(_config, list);
+        var draftResult = new ActionReferenceCleaner.Result();
+        var ids = list.Select(a => a.Id).Where(id => !string.IsNullOrEmpty(id)).ToList();
+        ActionReferenceCleaner.PurgeRadial(_radialCfg, ids, draftResult);
+        ActionReferenceCleaner.PurgeGestures(_gestureCfg, ids, draftResult);
+        cleanup.RadialSlots.AddRange(draftResult.RadialSlots);
+        cleanup.Gestures.AddRange(draftResult.Gestures);
+        return cleanup;
+    }
+
+    /// <summary>打开窗口时把运行配置与草稿中指向“已不存在的动作 Id”的悬空引用一并清掉。</summary>
+    private void PruneOrphanReferencesOnOpen()
+    {
+        var validIds = new HashSet<string>(
+            _page.Actions.Where(a => a is not null && !string.IsNullOrEmpty(a.Id)).Select(a => a.Id),
+            StringComparer.Ordinal);
+        var staleIds = new HashSet<string>(StringComparer.Ordinal);
+        void Collect(RadialMenuConfig? radial, MouseGestureConfig? gestures)
+        {
+            if (radial is not null)
+            {
+                foreach (var map in new[] { radial.Inner, radial.Outer, radial.Third, radial.Extension })
+                {
+                    if (map is null) continue;
+                    foreach (var v in map.Values)
+                        if (!string.IsNullOrEmpty(v) && !validIds.Contains(v)) staleIds.Add(v);
+                }
+                foreach (var kv in radial.SubActions)
+                {
+                    if (kv.Value is null) continue;
+                    foreach (var id in kv.Value)
+                        if (!string.IsNullOrEmpty(id) && !validIds.Contains(id)) staleIds.Add(id);
+                }
+            }
+            if (gestures?.Gestures is not null)
+            {
+                foreach (var v in gestures.Gestures.Values)
+                    if (!string.IsNullOrEmpty(v) && !validIds.Contains(v)) staleIds.Add(v);
+            }
+        }
+
+        Collect(_config.Radial, _config.MouseGestures);
+        Collect(_radialCfg, _gestureCfg);
+        if (staleIds.Count == 0) return;
+
+        var cleaned = new ActionReferenceCleaner.Result();
+        ActionReferenceCleaner.PurgeRadial(_config.Radial, staleIds, cleaned);
+        ActionReferenceCleaner.PurgeGestures(_config.MouseGestures, staleIds, cleaned);
+        ActionReferenceCleaner.PurgeRadial(_radialCfg, staleIds, cleaned);
+        ActionReferenceCleaner.PurgeGestures(_gestureCfg, staleIds, cleaned);
+        Logger.Info("GroupManage: 打开时清理了悬空动作引用（" + cleaned.Summary + "）");
+    }
+
+   /// <summary>清理草稿中指向当前动作页已不存在动作 Id 的轮盘槽位/子动作/手势绑定。</summary>
+    private void PruneOrphanDraftReferences()
+    {
+        var validIds = new HashSet<string>(
+            _page.Actions.Where(a => a is not null && !string.IsNullOrEmpty(a.Id)).Select(a => a.Id),
+            StringComparer.Ordinal);
+        var staleIds = new HashSet<string>(StringComparer.Ordinal);
+
+        if (_radialCfg is not null)
+        {
+            foreach (var map in new[] { _radialCfg.Inner, _radialCfg.Outer, _radialCfg.Third, _radialCfg.Extension })
+            {
+                if (map is null) continue;
+                foreach (var v in map.Values)
+                    if (!string.IsNullOrEmpty(v) && !validIds.Contains(v)) staleIds.Add(v);
+            }
+            foreach (var kv in _radialCfg.SubActions)
+            {
+                if (kv.Value is null) continue;
+                foreach (var id in kv.Value)
+                    if (!string.IsNullOrEmpty(id) && !validIds.Contains(id)) staleIds.Add(id);
+            }
+        }
+
+        if (_gestureCfg?.Gestures is not null)
+        {
+            foreach (var v in _gestureCfg.Gestures.Values)
+                if (!string.IsNullOrEmpty(v) && !validIds.Contains(v)) staleIds.Add(v);
+        }
+
+        if (staleIds.Count > 0)
+        {
+            var cleaned = new ActionReferenceCleaner.Result();
+            ActionReferenceCleaner.PurgeRadial(_radialCfg, staleIds, cleaned);
+            ActionReferenceCleaner.PurgeGestures(_gestureCfg, staleIds, cleaned);
+            Logger.Info("GroupManage: 已同步清理草稿中指向已删除动作的引用（" + cleaned.Summary + "）");
+        }
     }
 
    /// <summary>右键「设置位置键…」：与中键动作面板一致，捕获无修饰键单键作为扩展模式位置键。</summary>
@@ -2588,9 +2719,8 @@ public partial class GroupManageWindow : Window
                 return;
             }
 
-   // 先清掉配置里对该动作的引用（轮盘槽位 / 手势 / 事件触发 / 最近使用），
-   // 否则删完轮盘那一格就成了空白但配置里还挂着 Id。
-            var cleanup = ActionReferenceCleaner.Purge(_config, action);
+   // 先清掉引用：轮盘槽位/子动作/手势清草稿，悬浮按钮/事件触发/最近使用等即时生效项清运行配置
+            var cleanup = PurgeDeletedActionReferences(new[] { action });
             _actionById.Remove(action.Id);
 
             _page.Actions.Remove(action);
@@ -3067,7 +3197,7 @@ public partial class GroupManageWindow : Window
     {
         if (_radialCfg is null) return;
         var result = AppMessageBox.Show(
-            "确定清空全部轮盘动作？\n（各圈位置将恢复为空）",
+            "确定清空全部轮盘动作？\n（各圈位置将恢复为空；点「保存并关闭」后生效，取消可恢复）",
             "确认清空", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (result == MessageBoxResult.Yes)
         {
@@ -3087,6 +3217,12 @@ public partial class GroupManageWindow : Window
 
     public event EventHandler<(ActionBase Action, GroupPageModel Group)>? ActionCreated;
     public event EventHandler<(ActionBase Action, GroupPageModel SourceGroup)>? ActionEditRequested;
+
+    /// <summary>
+    /// 动作页数据（动作/分组/显影状态）发生变更时触发。
+    /// App 据此在管理窗口仍打开时同步刷新钉住的快捷动作面板。
+    /// </summary>
+    public event EventHandler? ActionPageChanged;
 
    /// <summary>动作右键「设置快捷键…」：由 App 弹出捕获框并注册全局快捷键。</summary>
     public event EventHandler<ActionBase>? SetHotkeyRequested;

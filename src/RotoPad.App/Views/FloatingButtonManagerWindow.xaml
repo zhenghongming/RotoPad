@@ -59,7 +59,7 @@
                                             Orientation="Horizontal"
                                             VerticalAlignment="Center">
                                     <CheckBox Content="文字"
-                                              IsChecked="{Binding ShowLabel, Mode=TwoWay}"
+                                              IsChecked="{Binding ShowLabel, Mode=OneWay}"
                                               Margin="0,0,10,0"
                                               VerticalAlignment="Center"
                                               Checked="Label_Toggled"

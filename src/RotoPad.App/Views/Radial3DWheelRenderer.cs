@@ -213,7 +213,7 @@ public static class Radial3DWheelRenderer
     public static void RenderMachinedDeck(
         Radial3DRenderContext ctx,
         Func<(RadialRing Ring, int Index), UIElement?>? makeSlotIcon,
-        Func<(RadialRing Ring, int Index), (bool HasAction, string Name, bool HasIcon)> slotInfo)
+        Func<(RadialRing Ring, int Index), (bool HasAction, string Name, bool HasIcon, int SubActionCount)> slotInfo)
     {
         var pal = ctx.Palette;
         double sc = pal.SizeScale;
@@ -435,7 +435,7 @@ public static class Radial3DWheelRenderer
     public static void RenderTactileHardware(
         Radial3DRenderContext ctx,
         Func<(RadialRing Ring, int Index), UIElement?>? makeSlotIcon,
-        Func<(RadialRing Ring, int Index), (bool HasAction, string Name, bool HasIcon)> slotInfo)
+        Func<(RadialRing Ring, int Index), (bool HasAction, string Name, bool HasIcon, int SubActionCount)> slotInfo)
     {
         var pal = ctx.Palette;
         double sc = pal.SizeScale;
@@ -710,7 +710,7 @@ public static class Radial3DWheelRenderer
     public static void RenderTiltedHolo(
         Radial3DRenderContext ctx,
         Func<(RadialRing Ring, int Index), UIElement?>? makeSlotIcon,
-        Func<(RadialRing Ring, int Index), (bool HasAction, string Name, bool HasIcon)> slotInfo)
+        Func<(RadialRing Ring, int Index), (bool HasAction, string Name, bool HasIcon, int SubActionCount)> slotInfo)
     {
         var pal = ctx.Palette;
         var cam = ctx.HoloCamera;
@@ -1025,7 +1025,7 @@ public static class Radial3DWheelRenderer
         RadialRing ring,
         double midRad, double midR, double rOut, double zTop,
         HoloPoint2D centerP,
-        (bool HasAction, string Name, bool HasIcon) info,
+        (bool HasAction, string Name, bool HasIcon, int SubActionCount) info,
         UIElement? iconEl,
         bool elevated)
     {
@@ -1057,6 +1057,8 @@ public static class Radial3DWheelRenderer
         {
             AddFirstCharBadge(overlay, ip.X, ip.Y, iconSize, info.Name, pal.BadgeBg, pal.BadgeText);
         }
+        if (info.SubActionCount > 0)
+            AddSubActionBadge(overlay, ip.X, ip.Y, iconSize, info.SubActionCount, sc);
 
         if (showLabel && !string.IsNullOrEmpty(info.Name))
         {
@@ -1235,7 +1237,7 @@ public static class Radial3DWheelRenderer
         Radial3DRenderContext ctx,
         RadialRing ring,
         double rIn, double rOut, double midDeg,
-        (bool HasAction, string Name, bool HasIcon) info,
+        (bool HasAction, string Name, bool HasIcon, int SubActionCount) info,
         UIElement? iconEl,
         out Path? subDot,
         double extraRadialOffset = 0)
@@ -1290,6 +1292,8 @@ public static class Radial3DWheelRenderer
         {
             AddFirstCharBadge(container, ix, iy, iconSize, info.Name, pal.BadgeBg, pal.BadgeText);
         }
+        if (info.SubActionCount > 0)
+            AddSubActionBadge(container, ix, iy, iconSize, info.SubActionCount, sc);
 
         if (showLabel && !string.IsNullOrEmpty(info.Name))
         {
@@ -1319,6 +1323,43 @@ public static class Radial3DWheelRenderer
         }
 
         return container;
+    }
+
+    /// <summary>
+    /// 在含子动作的动作图标右上角加一个小号橙色 +N 角标（仅显示，不参与命中测试）。
+    /// 弹出轮盘与 3D 渲染器共用，保证三种 3D 样式和经典 2D 样式的提示一致。
+    /// </summary>
+    internal static void AddSubActionBadge(
+        Canvas canvas, double iconCenterX, double iconCenterY, double iconSize, int subCount, double scale)
+    {
+        if (subCount <= 0) return;
+        double h = Math.Clamp(14.0 * scale, 12.0, 16.0);
+        var badge = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, 0x00, 0x00, 0x00)),
+            BorderThickness = new Thickness(0.5),
+            CornerRadius = new CornerRadius(h / 2),
+            MinWidth = h,
+            Height = h,
+            Padding = new Thickness(2.5, 0, 2.5, 0),
+            Opacity = 0.78,
+            IsHitTestVisible = false
+        };
+        badge.Child = new TextBlock
+        {
+            Text = "+" + subCount,
+            FontSize = Math.Clamp(h * 0.55, 8.0, 9.5),
+            FontWeight = FontWeights.Bold,
+            Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(badge, iconCenterX + iconSize / 2 - h * 0.375);
+        Canvas.SetTop(badge, iconCenterY - iconSize / 2 - h * 0.55);
+        Panel.SetZIndex(badge, 60);
+        canvas.Children.Add(badge);
     }
 
     internal static void PlaceCentered(Canvas canvas, UIElement el, double cx, double cy, double size)

@@ -9,7 +9,7 @@ using TextBox = System.Windows.Controls.TextBox;
 namespace RotoPad.App.Views;
 
 /// <summary>事件触发规则编辑器（新增/编辑共用；结果通过 Result 返回克隆对象）。</summary>
-public partial class EventTriggerEditorWindow : Window
+public partial class EventTriggerEditorWindow : Window, IUnsavedChangesGuard
 {
     private readonly EventTriggerRule _working;
     private readonly Dictionary<string, string> _conditionDraft = new();
@@ -23,6 +23,9 @@ public partial class EventTriggerEditorWindow : Window
 
    /// <summary>编辑器结果（克隆后的规则）；取消时为 null。</summary>
     public EventTriggerRule? Result { get; private set; }
+
+    public bool HasUnsavedChanges => Result is null
+        && !string.Equals(_baseline, Snapshot(), StringComparison.Ordinal);
 
    // 各事件类型建议的条件键（用于动态生成条件输入行）
     private static readonly Dictionary<string, string[]> Suggested = new()

@@ -34,6 +34,7 @@ public partial class FloatingButtonWindow : Window
     private IntPtr _hwnd;   // Win32 窗口句柄（取真实 DPI 用）
     private IntPtr _targetHwnd;   // 按下瞬间记录的前台窗口（键盘类动作投递目标）
     private readonly bool _centerOnCursor; // 新建按钮（Alt+拖出/悬浮到桌面）加载时居中到光标
+    private double _desiredWidth; // 折叠时 WPF 的 Width 属性可能被压成极小值，布局计算以本字段为准
 
     private static void Log(string msg)
     {
@@ -58,6 +59,22 @@ public partial class FloatingButtonWindow : Window
 
    /// <summary>按钮在屏幕坐标系中的矩形（含标签）。供管理器做吸附 / 命中检测。</summary>
     public Rect ScreenBounds => new(Left, Top, ActualWidth, ActualHeight);
+
+    /// <summary>取当前窗口用于组重排的尺寸；隐藏/未布局时按按钮尺寸 + 标签实测高度给出期望值。</summary>
+    public (double Width, double Height) GetLayoutSize()
+    {
+        if (IsVisible && ActualWidth > 0 && ActualHeight > 0)
+            return (ActualWidth, ActualHeight);
+
+        double width = _desiredWidth > 0 ? _desiredWidth : _item.Size;
+        double height = _item.Size;
+        if (LabelBorder.Visibility == Visibility.Visible)
+        {
+            LabelBorder.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            height += LabelBorder.DesiredSize.Height + LabelBorder.Margin.Top + LabelBorder.Margin.Bottom;
+        }
+        return (width, height);
+    }
 
     public FloatingButtonItem Item => _item;
 
@@ -93,6 +110,9 @@ public partial class FloatingButtonWindow : Window
             Left = _item.X;
             Top = _item.Y;
         }
+   // 句柄/位置在 Loaded 后才能拿到真实显示器工作区，再按工作区约束一次宽度
+        UpdateWindowWidth();
+        UpdateLayout();
         ApplyVisibilityByProcess();
         Log($"[SIZE] item.Size={_item.Size} IconW={IconImage.ActualWidth:F1} IconH={IconImage.ActualHeight:F1} WinW={ActualWidth:F1} WinH={ActualHeight:F1} SizeToContent={SizeToContent}");
     }
@@ -113,10 +133,10 @@ public partial class FloatingButtonWindow : Window
         ButtonArea.Width = _item.Size;
         ButtonArea.Height = _item.Size;
 
-   // 宽度由窗口显式 Width 锁定（SizeToContent=Height 下 Width 取自本属性），
-   // 不再由内容(位图/矢量图标自然尺寸，如 136)测量驱动，彻底消除 Alt+拖出浮动
-   // 图标被撑成 136、落在鼠标右侧的问题。高度仍按内容自适应(含可选名称标签)。
-        this.Width = _item.Size;
+   // 宽度显式按“按钮直径 / 标签实测宽度”计算，高度仍由 SizeToContent=Height 自适应：
+   // 旧做法完全依赖 SizeToContent=WidthAndHeight 会导致隐藏标签后窗口宽度不回缩，
+   // 留下不可见宽边，之后吸附/拖拽按 ScreenBounds 计算会把其他按钮放到很远的“右侧”。
+        LabelBorder.MinWidth = _item.Size;
 
    // 约束图标自身尺寸，防止位图/矢量图的自然尺寸（如 136）在 SizeToContent 下撑大
    // 窗口，导致 Alt+拖出浮动图标落在鼠标右侧。内容区 = Size - 左右/上下内边距。
@@ -145,6 +165,55 @@ public partial class FloatingButtonWindow : Window
         SetShowLabel(_item.ShowLabel);
     }
 
+   /// <summary>按当前标签显隐/文字重新计算窗口宽度：隐藏时固定为按钮直径，显示时按实测文字宽（上限 200 + 内边距）向右扩展。</summary>
+    private void UpdateWindowWidth()
+    {
+        double oldWidth = _desiredWidth > 0 ? _desiredWidth : _item.Size;
+        double newWidth;
+        if (LabelBorder.Visibility != Visibility.Visible)
+        {
+            newWidth = _item.Size;
+        }
+        else
+        {
+            LabelText.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            double textWidth = Math.Min(200.0, LabelText.DesiredSize.Width);
+            double contentWidth = textWidth + LabelBorder.Padding.Left + LabelBorder.Padding.Right;
+            newWidth = Math.Max(_item.Size, Math.Ceiling(contentWidth));
+        }
+
+   // 按钮/标签都在窗口内居中：宽度变化时对称调整 Left，保持按钮中心不动；同时限制在当前显示器工作区内
+        double oldLeft = _item.X;
+        double centerX = oldLeft + oldWidth / 2.0;
+        if (_hwnd != IntPtr.Zero)
+        {
+            try
+            {
+                var wa = System.Windows.Forms.Screen.FromHandle(_hwnd).WorkingArea;
+                var (sx, _) = NativeMethods.GetScale(_hwnd);
+                if (sx > 0)
+                {
+                    double waLeft = wa.Left / sx;
+                    double waRight = wa.Right / sx;
+                    double half = Math.Min(centerX - waLeft, waRight - centerX);
+                    if (half > 0) newWidth = Math.Min(newWidth, Math.Max(_item.Size, half * 2.0));
+                }
+            }
+            catch { /* 显示器信息取不到时保持原宽度 */ }
+        }
+
+        double delta = newWidth - oldWidth;
+        _desiredWidth = newWidth;
+        Width = newWidth;
+        if (Math.Abs(delta) > 0.01)
+        {
+            double shift = delta / 2.0;
+            _item.X = oldLeft - shift;
+            if (!string.IsNullOrEmpty(_item.AnchorId)) _item.AnchorDx -= shift;
+            if (IsLoaded) Left = _item.X;
+        }
+    }
+
    /// <summary>刷新图标 / 名称（动作被编辑后调用）。</summary>
     public void RefreshAction(ActionBase action)
     {
@@ -166,11 +235,23 @@ public partial class FloatingButtonWindow : Window
                 : action.Name.Trim()[..1].ToUpperInvariant();
         }
         LabelText.Text = action.Name;
+        UpdateWindowWidth();
+        if (IsLoaded && Visibility == Visibility.Visible)
+        {
+   // 文字变化可能改变窗口宽度（含标签时），主动重算一次便于外部立即读取 ScreenBounds
+            UpdateLayout();
+        }
     }
 
     public void SetShowLabel(bool show)
     {
         LabelBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        UpdateWindowWidth();
+        if (IsLoaded && Visibility == Visibility.Visible)
+        {
+   // 立即刷新布局，让吸附/命中判断读取到的 ScreenBounds 已包含完整标签（或已回缩）
+            UpdateLayout();
+        }
     }
 
    /// <summary>根据绑定进程 / 当前前台进程刷新可见性。返回是否可见。</summary>
@@ -178,14 +259,28 @@ public partial class FloatingButtonWindow : Window
     {
         if (string.IsNullOrWhiteSpace(_item.BoundProcess))
         {
+            bool wasVisible = Visibility == Visibility.Visible;
             Visibility = Visibility.Visible;
+            if (!wasVisible && IsLoaded)
+            {
+                InvalidateMeasure();
+                UpdateWindowWidth();
+                UpdateLayout();
+            }
             return true;
         }
 
         var cur = _host.CurrentProcessName()?.Trim().ToLowerInvariant();
         var bound = _item.BoundProcess.Trim().ToLowerInvariant();
         bool visible = string.Equals(cur, bound, StringComparison.OrdinalIgnoreCase);
+        bool was = Visibility == Visibility.Visible;
         Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (visible && !was && IsLoaded)
+        {
+            InvalidateMeasure();
+            UpdateWindowWidth();
+            UpdateLayout();
+        }
         return visible;
     }
 

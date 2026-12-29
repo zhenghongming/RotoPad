@@ -40,6 +40,7 @@ public partial class App
         foreach (var a in _globalPage.Actions)
             if (order.TryGetValue(a.Id, out var p)) a.Position = p;
         RefreshPanel();
+        RefreshOpenGroupManagerBadges();
     }
 
    /// <summary>面板拖拽排序：把 source 动作移动到目标槽位（交换或落点），并记录撤销快照。</summary>
@@ -77,6 +78,7 @@ public partial class App
         }
 
         RefreshPanel();
+        RefreshOpenGroupManagerBadges();
         _ = SavePageAsync();
     }
 
@@ -132,11 +134,22 @@ public partial class App
         if (_globalPage is null) return;
 
         string actionType = action is ComboAction ? "组合动作" : action is TextAction ? "文本动作" : "简单动作";
-        var result = AppMessageBox.Show(
-            $"确定要删除「{action.Name}」吗？\n\n将移入回收站，可在托盘菜单『动作回收站』中恢复。",
-            "删除" + actionType,
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
+        MessageBoxResult result;
+   // 删除确认框从置顶面板上弹出：临时让出面板置顶位（保持面板可见），确保确认框显示在面板之上
+        using (BeginPanelDialogScope(hideWhenUnpinned: false))
+        {
+   // 显式以面板（或已打开的二级窗口）为 Owner 居中显示；不能依赖“置顶窗口”回退，
+   // 否则可能命中悬浮按钮/离屏轮盘窗口而让确认框跑到屏幕最左上角。
+            Window? owner = _panel is { IsVisible: true }
+                ? _panel
+                : (_activeSecondaryWindow ?? System.Windows.Application.Current?.MainWindow);
+            result = AppMessageBox.Show(
+                owner,
+                $"确定要删除「{action.Name}」吗？\n\n将移入回收站，可在托盘菜单『动作回收站』中恢复。",
+                "删除" + actionType,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+        }
         if (result != MessageBoxResult.Yes) return;
 
         await MoveActionToRecycleBinAsync(action);
@@ -201,6 +214,8 @@ public partial class App
 
    // 删除后该动作的位置空缺即形成“空洞”，其余动作不前移（位置存于 Action.Position，对 VM 重建免疫）。
         RefreshPanel();
+   // 若分组管理窗口同时开着，同步刷新其网格/轮盘并剔除草稿里指向已删动作 Id 的引用
+        RefreshOpenGroupManagerBadges();
         _tray.ShowBalloon("RotoPad", $"已移至回收站：{action.Name}（可在托盘『动作回收站』恢复）");
         Logger.Info($"已移入回收站{actionType}：{action.Name}（Id={action.Id}）");
     }
@@ -255,25 +270,30 @@ public partial class App
     {
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            if (_globalPage is null) return;
+            using (BeginPanelDialogScope())
+            {
+                if (_globalPage is null) return;
 
-            var concrete = new TextAction { Name = "新文本动作", Id = Guid.NewGuid().ToString(), Group = _currentGroup, Icon = "builtin:text" };
+                var concrete = new TextAction { Name = "新文本动作", Id = Guid.NewGuid().ToString(), Group = _currentGroup, Icon = "builtin:text" };
 
-            var vm = _panel?.DataContext as QuickPanelViewModel;
-            int cols = vm?.Columns ?? _config.PanelColumns;
-            int slot = pos.Row * cols + pos.Col;
-            var groupActions = _globalPage.Actions
-                .Where(a => (string.IsNullOrWhiteSpace(a.Group) && _currentGroup == null) ||
-                            a.Group == _currentGroup)
-                .ToList();
-            var used = new HashSet<int>(groupActions.Where(a => a.Position.HasValue).Select(a => a.Position!.Value));
-            while (used.Contains(slot)) slot++;
+                var vm = _panel?.DataContext as QuickPanelViewModel;
+                int cols = vm?.Columns ?? _config.PanelColumns;
+                int slot = pos.Row * cols + pos.Col;
+                var groupActions = _globalPage.Actions
+                    .Where(a => (string.IsNullOrWhiteSpace(a.Group) && _currentGroup == null) ||
+                                a.Group == _currentGroup)
+                    .ToList();
+                var used = new HashSet<int>(groupActions.Where(a => a.Position.HasValue).Select(a => a.Position!.Value));
+                while (used.Contains(slot)) slot++;
 
-            concrete.Position = slot;
-            _globalPage.Actions.Add(concrete);
+                concrete.Position = slot;
+                _globalPage.Actions.Add(concrete);
 
-            OpenTextActionEditor(concrete, isNew: true);
+                OpenTextActionEditor(concrete, isNew: true, nested: _activeSecondaryWindow is not null);
+            }
+
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 
@@ -363,6 +383,7 @@ public partial class App
 
    // 刷新面板显示新建的动作
         if (vm is not null) vm.RebuildSlots();
+        RefreshOpenGroupManagerBadges();
 
    // ★ 之前拖入的文件/.rpaction 只加到内存、未落盘，重启即丢失。
    // 显式持久化动作页，确保新建动作在重启后仍在。

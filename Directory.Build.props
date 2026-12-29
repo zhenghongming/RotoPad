@@ -2,7 +2,7 @@
 
   <!-- 全解决方案共享的版本与产品元数据（发布前改 Version 并打 vX.Y.Z 标签） -->
   <PropertyGroup>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>RotoPad</Product>
     <Authors>RotoPad Contributors</Authors>
     <Company>RotoPad Contributors</Company>

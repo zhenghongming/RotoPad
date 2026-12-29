@@ -45,6 +45,28 @@ public class MouseGestureConfig
    /// <summary>手势→动作 Id 映射（键为 8 向序列字符串）。值为动作 Id；空表示未绑定。</summary>
     public Dictionary<string, string?> Gestures { get; set; } = new();
 
+   /// <summary>深拷贝一份手势配置，供编辑窗口在「工作副本」上修改（保存才写回运行配置，取消即丢弃）。</summary>
+    public MouseGestureConfig Clone()
+    {
+        var copy = new MouseGestureConfig();
+        copy.CopyFrom(this);
+        return copy;
+    }
+
+   /// <summary>把另一份手势配置（含绑定表）深拷贝写入当前实例。</summary>
+    public void CopyFrom(MouseGestureConfig other)
+    {
+        if (other is null) throw new ArgumentNullException(nameof(other));
+
+        Enabled = other.Enabled;
+        TriggerButton = other.TriggerButton;
+        ToleranceDeg = other.ToleranceDeg;
+        MinMovement = other.MinMovement;
+        Gestures = other.Gestures is null
+            ? new Dictionary<string, string?>()
+            : new Dictionary<string, string?>(other.Gestures);
+    }
+
    /// <summary>8 个基础方向（用于设置界面与默认建议）。</summary>
     public static IReadOnlyList<string> BaseDirections { get; } =
         new[] { "U", "D", "L", "R", "UL", "UR", "DL", "DR" };

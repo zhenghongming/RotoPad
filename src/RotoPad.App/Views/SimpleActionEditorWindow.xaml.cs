@@ -12,10 +12,11 @@ namespace RotoPad.App.Views;
 /// 简单动作编辑器：直接编辑 启动程序 / 打开网址 / 发送按键 / 文本列表 / 文件夹列表 / 运行脚本 的参数。
 /// 与组合动作编辑器不同，简单动作没有步骤树，这里只编辑单一操作的参数。
 /// </summary>
-public partial class SimpleActionEditorWindow : Window
+public partial class SimpleActionEditorWindow : Window, IUnsavedChangesGuard
 {
     public SimpleActionEditorViewModel ViewModel { get; }
     private bool _saving;
+    public bool HasUnsavedChanges => !ViewModel.WasSaved && ViewModel.HasUnsavedChanges;
 
     public SimpleActionEditorWindow(SimpleActionEditorViewModel vm)
     {

@@ -783,6 +783,8 @@ public partial class App
             new System.Windows.Interop.WindowInteropHelper(_panel).Handle,
             new IntPtr(NativeMethods.HWND_TOPMOST), 0, 0, 0, 0,
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+   // 钉住面板打开二级窗口/对话框期间必须让出置顶位；重新 ShowPanel 也不能破坏这个约定
+        UpdatePanelTopmostForOtherWindows();
         UpdateOverlayKeyboardHook();
         Logger.Info("弹出快捷面板");
     }

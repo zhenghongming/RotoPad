@@ -12,6 +12,7 @@ public class SettingsViewModel : ObservableObject
     private int _panelColumns;
     private int _panelRows;
     private bool _startWithWindows;
+    private bool _autoCheckUpdates = true;
     private bool _disableInFullscreen;
     private bool _textCommandEnabled = true;
     private string _activationChar = "/";
@@ -63,6 +64,12 @@ public class SettingsViewModel : ObservableObject
     {
         get => _startWithWindows;
         set => SetProperty(ref _startWithWindows, value);
+    }
+
+    public bool AutoCheckUpdates
+    {
+        get => _autoCheckUpdates;
+        set => SetProperty(ref _autoCheckUpdates, value);
     }
 
     public bool DisableInFullscreen
@@ -360,6 +367,7 @@ public class SettingsViewModel : ObservableObject
         PanelColumns = config.PanelColumns;
         PanelRows = config.PanelRows;
         StartWithWindows = config.StartWithWindows;
+        AutoCheckUpdates = config.AutoCheckUpdates;
         DisableInFullscreen = config.DisableInFullscreen;
         Blacklist = new ObservableCollection<BlacklistEntry>(config.Blacklist);
         ContextPages = new ObservableCollection<ContextPageRule>(config.ContextPages);
@@ -397,6 +405,7 @@ public class SettingsViewModel : ObservableObject
         target.PanelColumns = PanelColumns;
         target.PanelRows = PanelRows;
         target.StartWithWindows = StartWithWindows;
+        target.AutoCheckUpdates = AutoCheckUpdates;
         target.DisableInFullscreen = DisableInFullscreen;
         target.Blacklist = Blacklist.ToList();
         target.ContextPages = ContextPages.ToList();

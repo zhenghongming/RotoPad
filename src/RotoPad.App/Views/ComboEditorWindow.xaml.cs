@@ -9,10 +9,11 @@ using RotoPad.Core.Models;
 
 namespace RotoPad.App.Views;
 
-public partial class ComboEditorWindow : Window
+public partial class ComboEditorWindow : Window, IUnsavedChangesGuard
 {
     private readonly ComboEditorViewModel _vm;
     private bool _programmaticSelection;   // 防止循环：VM→View→Event→VM
+    public bool HasUnsavedChanges => !_vm.WasSaved && _vm.HasUnsavedChanges;
 
    // ---------------- 步骤树拖拽 / 快捷键移动状态 ----------------
     private const string StepDragFormat = "RotoPad.StepNode";

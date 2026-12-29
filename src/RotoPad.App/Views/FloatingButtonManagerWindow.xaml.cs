@@ -71,8 +71,6 @@ public partial class FloatingButtonManagerWindow : Window
             {
                 _manager.BindToCurrentProcess(row.Item);
             }
-   // 管理器会通过 Changed 事件触发 Rebuild；这里也直接刷新以即时反馈。
-            Rebuild();
         }
     }
 
@@ -81,7 +79,6 @@ public partial class FloatingButtonManagerWindow : Window
         if (sender is Button btn && btn.DataContext is FloatingButtonRow row)
         {
             _manager.Remove(row.Item);
-            Rebuild();
         }
     }
 }
@@ -101,11 +98,9 @@ public sealed class FloatingButtonRow
 
     public string BindButtonText => IsBound ? "解绑" : "绑定进程";
 
-    public bool ShowLabel
-    {
-        get => Item.ShowLabel;
-        set => Item.ShowLabel = value;
-    }
+   // 只读快照：勾选变化统一经 Label_Toggled → FloatingButtonManager.SetShowLabel 写回，
+   // 不再让 TwoWay 绑定绕过管理器直接改 item 字段（否则按钮窗口/右键菜单状态不同步）。
+    public bool ShowLabel => Item.ShowLabel;
 
     public FloatingButtonRow(FloatingButtonItem item, ImageSource? icon, string name, string boundText, bool isBound)
     {

@@ -65,8 +65,12 @@ public partial class App
         Logger.Info($"菜单：点击「编辑组合动作」：{action.Name}");
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            OpenComboEditor(action, isNew: false);
+            using (BeginPanelDialogScope())
+            {
+                OpenComboEditor(action, isNew: false, nested: _activeSecondaryWindow is not null);
+            }
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 
@@ -76,8 +80,12 @@ public partial class App
         Logger.Info($"菜单：点击「编辑动作」：{action.Name}");
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            OpenSimpleActionEditor(action, isNew: false);
+            using (BeginPanelDialogScope())
+            {
+                OpenSimpleActionEditor(action, isNew: false, nested: _activeSecondaryWindow is not null);
+            }
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 
@@ -87,8 +95,12 @@ public partial class App
         Logger.Info($"菜单：点击「编辑文本动作」：{action.Name}");
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            OpenTextActionEditor(action, isNew: false);
+            using (BeginPanelDialogScope())
+            {
+                OpenTextActionEditor(action, isNew: false, nested: _activeSecondaryWindow is not null);
+            }
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 
@@ -98,10 +110,14 @@ public partial class App
         Logger.Info("菜单：点击「新建简单动作」");
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            var newAction = new SimpleAction { Name = "新动作", Id = Guid.NewGuid().ToString() };
-            _globalPage.Actions.Add(newAction);
-            OpenSimpleActionEditor(newAction, isNew: true);
+            using (BeginPanelDialogScope())
+            {
+                var newAction = new SimpleAction { Name = "新动作", Id = Guid.NewGuid().ToString() };
+                _globalPage.Actions.Add(newAction);
+                OpenSimpleActionEditor(newAction, isNew: true, nested: _activeSecondaryWindow is not null);
+            }
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 
@@ -135,10 +151,14 @@ public partial class App
         Logger.Info("菜单：点击「新建组合动作」");
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            var newCombo = new ComboAction { Name = "新组合动作", Id = Guid.NewGuid().ToString(), Icon = "builtin:folder" };
-            _globalPage.Actions.Add(newCombo);
-            OpenComboEditor(newCombo, isNew: true);
+            using (BeginPanelDialogScope())
+            {
+                var newCombo = new ComboAction { Name = "新组合动作", Id = Guid.NewGuid().ToString(), Icon = "builtin:folder" };
+                _globalPage.Actions.Add(newCombo);
+                OpenComboEditor(newCombo, isNew: true, nested: _activeSecondaryWindow is not null);
+            }
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 
@@ -148,10 +168,14 @@ public partial class App
         Logger.Info("菜单：点击「新建文本动作」");
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            var newText = new TextAction { Name = "新文本动作", Id = Guid.NewGuid().ToString(), Icon = "builtin:text" };
-            _globalPage.Actions.Add(newText);
-            OpenTextActionEditor(newText, isNew: true);
+            using (BeginPanelDialogScope())
+            {
+                var newText = new TextAction { Name = "新文本动作", Id = Guid.NewGuid().ToString(), Icon = "builtin:text" };
+                _globalPage.Actions.Add(newText);
+                OpenTextActionEditor(newText, isNew: true, nested: _activeSecondaryWindow is not null);
+            }
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 
@@ -161,8 +185,12 @@ public partial class App
         Logger.Info($"菜单：点击「设置快捷键」：{action.Name}");
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            EditActionHotkey(action, _panel ?? System.Windows.Application.Current.MainWindow);
+            using (BeginPanelDialogScope())
+            {
+                EditActionHotkey(action, GetPanelActionDialogOwner());
+            }
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 
@@ -197,8 +225,12 @@ public partial class App
         Logger.Info($"菜单：点击「设置位置键」：{action.Name}");
         OpenEditorDeferred(() =>
         {
-            _panel?.Hide();
-            EditActionPositionKey(action, _panel ?? System.Windows.Application.Current.MainWindow);
+            using (BeginPanelDialogScope())
+            {
+                EditActionPositionKey(action, GetPanelActionDialogOwner());
+            }
+            RefreshPanel();
+            RefreshOpenGroupManagerBadges();
         });
     }
 

@@ -72,12 +72,26 @@ public static class AppMessageBox
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
         };
 
-        var targetOwner = owner ?? Application.Current.Windows.OfType<Window>()
-            .FirstOrDefault(w => w.IsVisible && w.IsActive);
+        var visibleWindows = Application.Current.Windows.OfType<Window>()
+            .Where(w => w.IsVisible && !ReferenceEquals(w, window))
+            .ToList();
+   // 只挂到当前激活窗口；不再盲目回退到“任意置顶窗口”——悬浮按钮/离屏轮盘等也是置顶窗口，
+   // 拿它们当 Owner 会把确认框定位到屏幕角落或悬浮按钮附近（显示在屏幕最左上）。
+   // 需要以面板为 Owner 的调用方（如面板删除确认）会显式传入 owner。
+        var targetOwner = owner
+            ?? visibleWindows.FirstOrDefault(w => w.IsActive && w.ActualWidth > 0 && w.ActualHeight > 0);
         if (targetOwner is not null && targetOwner.IsVisible && !ReferenceEquals(targetOwner, window))
         {
             window.Owner = targetOwner;
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        }
+
+   // 只要当前存在置顶的 RotoPad 浮层（动作面板始终置顶、列表浮层等），确认框也必须临时置顶，
+   // 否则 Windows 会把非置顶的模态框排到置顶面板后面（表现为“删除确认框出现在面板后面”）。
+        if (targetOwner?.Topmost == true || visibleWindows.Any(w => w.Topmost))
+        {
+   // 用 TransientTopmost：抢到焦点/失活/关闭时清除，避免确认框切到其它应用后仍永久压在最上层
+            TransientTopmost.Apply(window, targetOwner);
         }
 
         var root = new Grid

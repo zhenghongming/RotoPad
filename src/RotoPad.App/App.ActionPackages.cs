@@ -41,7 +41,13 @@ public partial class App
             FileName = $"{SanitizeFileName(action.Name)}.rpaction",
             DefaultExt = ".rpaction"
         };
-        if (dlg.ShowDialog() != true) return;
+        bool? accepted;
+   // 钉住时保持面板可见但让出置顶位；未钉住时也临时让出置顶位，避免保存框被面板压住
+        using (BeginPanelDialogScope(hideWhenUnpinned: false))
+        {
+            accepted = dlg.ShowDialog();
+        }
+        if (accepted != true) return;
 
         try
         {
@@ -68,7 +74,12 @@ public partial class App
             DefaultExt = ".rpaction",
             Multiselect = true
         };
-        if (dlg.ShowDialog() != true) return;
+        bool? accepted;
+        using (BeginPanelDialogScope(hideWhenUnpinned: false))
+        {
+            accepted = dlg.ShowDialog();
+        }
+        if (accepted != true) return;
 
         int ok = 0, fail = 0;
         int slot = 0;
@@ -98,12 +109,13 @@ public partial class App
             }
         }
 
-        var vm = _panel?.DataContext as QuickPanelViewModel;
-        if (vm is not null) vm.RebuildSlots();
+   // 动作页已加入导入的动作：就地同步面板（保留当前分组与搜索状态）
+        RefreshPanel();
         if (ok > 0)
         {
             _ = SavePageAsync();   // 导入的动作也需落盘，否则重启后丢失
             SaveConfigFireAndForget();
+            RefreshOpenGroupManagerBadges();
         }
 
    // 图标库已有同名文件时直接复用，明确告知用户（避免以为图标丢了/被改名）

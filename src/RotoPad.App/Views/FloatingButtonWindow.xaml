@@ -24,6 +24,8 @@
         <!-- 正方形按钮主体（圆角） -->
         <Grid x:Name="ButtonArea"
               Grid.Row="0"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Top"
               Cursor="Hand"
               PreviewMouseDown="ButtonArea_PreviewMouseDown"
               PreviewMouseUp="ButtonArea_PreviewMouseUp"
@@ -63,13 +65,15 @@
                 Padding="5,1.5"
                 Margin="0,3,0,0"
                 HorizontalAlignment="Center"
+                VerticalAlignment="Top"
                 Visibility="Collapsed"
                 IsHitTestVisible="False">
             <TextBlock x:Name="LabelText"
                        FontSize="{DynamicResource FontCaption}"
                        Foreground="{DynamicResource TooltipFgBrush}"
                        TextTrimming="CharacterEllipsis"
-                       MaxWidth="160" />
+                       TextAlignment="Center"
+                       MaxWidth="200" />
         </Border>
     </Grid>
 </Window>

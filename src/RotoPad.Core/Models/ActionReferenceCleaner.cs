@@ -70,10 +70,15 @@ public static class ActionReferenceCleaner
     }
 
    /// <summary>清理单个动作的引用。</summary>
-    public static Result Purge(AppConfig config, ActionBase action) => Purge(config, new[] { action });
+    public static Result Purge(AppConfig config, ActionBase action, bool includeRadialAndGestures = true)
+        => Purge(config, new[] { action }, includeRadialAndGestures);
 
-   /// <summary>清理一批动作的引用（删除动作页时一次清多条）。</summary>
-    public static Result Purge(AppConfig config, IEnumerable<ActionBase> actions)
+   /// <summary>
+   /// 清理一批动作的引用（删除动作页时一次清多条）。
+   /// includeRadialAndGestures=false 时保留配置里的轮盘与手势不动（用于窗口以草稿编辑轮盘/手势时，
+   /// 轮盘/手势的清理改在草稿上单独执行，避免与草稿提交互相覆盖或污染取消语义）。
+   /// </summary>
+    public static Result Purge(AppConfig config, IEnumerable<ActionBase> actions, bool includeRadialAndGestures = true)
     {
         var result = new Result();
         if (config is null || actions is null) return result;
@@ -89,8 +94,11 @@ public static class ActionReferenceCleaner
         var names = new HashSet<string>(
             list.Select(a => a.Name).Where(n => !string.IsNullOrWhiteSpace(n)), StringComparer.OrdinalIgnoreCase);
 
-        PurgeRadial(config, ids, result);
-        PurgeGestures(config, ids, result);
+        if (includeRadialAndGestures)
+        {
+            PurgeRadial(config.Radial, ids, result);
+            PurgeGestures(config.MouseGestures, ids, result);
+        }
         PurgeFloatingButtons(config, ids, result);
         PurgeEventTriggers(config, ids, names, result);
         PurgeAutoRuns(config, ids, names, result);
@@ -100,16 +108,20 @@ public static class ActionReferenceCleaner
         return result;
     }
 
-    private static void PurgeRadial(AppConfig config, HashSet<string> ids, Result result)
+   /// <summary>直接清理指定轮盘配置（例如编辑窗口里的草稿）中指向这些动作 Id 的槽位与子动作。</summary>
+    public static Result PurgeRadial(RadialMenuConfig? radial, IEnumerable<string> actionIds, Result? result = null)
     {
-        if (config.Radial is null) return;
+        result ??= new Result();
+        if (radial is null || actionIds is null) return result;
+        var ids = new HashSet<string>(actionIds.Where(id => !string.IsNullOrEmpty(id)), StringComparer.Ordinal);
+        if (ids.Count == 0) return result;
 
         foreach (var (ring, map) in new (RadialRing Ring, Dictionary<int, string?>? Map)[]
                  {
-                     (RadialRing.Inner, config.Radial.Inner),
-                     (RadialRing.Outer, config.Radial.Outer),
-                     (RadialRing.Extension, config.Radial.Extension),
-                     (RadialRing.Third, config.Radial.Third)
+                     (RadialRing.Inner, radial.Inner),
+                     (RadialRing.Outer, radial.Outer),
+                     (RadialRing.Extension, radial.Extension),
+                     (RadialRing.Third, radial.Third)
                  })
         {
             if (map is null) continue;
@@ -122,32 +134,38 @@ public static class ActionReferenceCleaner
             foreach (int key in hitKeys)
             {
                 map.Remove(key);
-                config.Radial.ClearSubActions(ring, key);
+                radial.ClearSubActions(ring, key);
                 result.RadialSlots.Add($"{RingName(ring)}[{key}]");
             }
         }
 
    // 子动作列表里指向已删动作的项一并移除（空列表删除键）
-        if (config.Radial.SubActions.Count > 0)
+        if (radial.SubActions.Count > 0)
         {
-            foreach (string key in config.Radial.SubActions.Keys.ToList())
+            foreach (string key in radial.SubActions.Keys.ToList())
             {
-                var list = config.Radial.SubActions[key];
-                if (list is null) { config.Radial.SubActions.Remove(key); continue; }
+                var list = radial.SubActions[key];
+                if (list is null) { radial.SubActions.Remove(key); continue; }
                 int removed = list.RemoveAll(id => !string.IsNullOrEmpty(id) && ids.Contains(id));
                 if (removed > 0)
                 {
                     result.RadialSlots.Add($"子动作({key})×{removed}");
                 }
-                if (list.Count == 0) config.Radial.SubActions.Remove(key);
+                if (list.Count == 0) radial.SubActions.Remove(key);
             }
         }
+
+        return result;
     }
 
-    private static void PurgeGestures(AppConfig config, HashSet<string> ids, Result result)
+   /// <summary>直接清理指定鼠标手势配置（例如编辑窗口里的草稿）中指向这些动作 Id 的绑定（值置空保留键）。</summary>
+    public static Result PurgeGestures(MouseGestureConfig? gesturesConfig, IEnumerable<string> actionIds, Result? result = null)
     {
-        var gestures = config.MouseGestures?.Gestures;
-        if (gestures is null) return;
+        result ??= new Result();
+        var gestures = gesturesConfig?.Gestures;
+        if (gestures is null || actionIds is null) return result;
+        var ids = new HashSet<string>(actionIds.Where(id => !string.IsNullOrEmpty(id)), StringComparer.Ordinal);
+        if (ids.Count == 0) return result;
 
    // 手势键保留、值置空：用户还能在「鼠标手势」窗口里看到该手势，重新绑定即可
         foreach (string key in gestures
@@ -158,6 +176,8 @@ public static class ActionReferenceCleaner
             gestures[key] = null;
             result.Gestures.Add(key);
         }
+
+        return result;
     }
 
     private static void PurgeFloatingButtons(AppConfig config, HashSet<string> ids, Result result)

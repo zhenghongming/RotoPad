@@ -55,6 +55,15 @@ public class AppConfig
 
     public bool StartWithWindows { get; set; }
 
+   /// <summary>启动时自动检查 GitHub Releases 是否有新版本（只提醒，不自动安装）。默认开启。</summary>
+    public bool AutoCheckUpdates { get; set; } = true;
+
+   /// <summary>
+   /// 上一次自动检查更新的 UTC 时间（用于「每 24 小时最多检查一次」的节流）。
+   /// 为空表示尚未检查过；兼容旧配置（缺省为空）。
+   /// </summary>
+    public DateTimeOffset? LastAutoUpdateCheckUtc { get; set; }
+
     public string DefaultPageId { get; set; } = string.Empty;
 
    /// <summary>黑名单：在这些进程/窗口中禁用面板呼出。</summary>

@@ -129,12 +129,15 @@ dotnet publish src/RotoPad.App/RotoPad.App.csproj -c Release -r win-x64 --self-c
 
 发布后 `publish/` 目录包含 `RotoPad.exe` 以及用于动态 C# 脚本编译期元数据引用的 `RotoPad.dll` 与 `RotoPad.Core.dll`，分发时请保持三者同目录（打包 zip 时一并包含）。
 
-```powershell
-# 可选：生成分发文件的 SHA256 校验值
-Get-FileHash publish\RotoPad.exe, publish\RotoPad.dll, publish\RotoPad.Core.dll -Algorithm SHA256
+# 将 publish/ 三个文件打包为 zip（例如 RotoPad-v0.2.0-win-x64.zip，zip 内直接放三个文件或放同一子文件夹均可）
+Compress-Archive -Path publish\* -DestinationPath RotoPad-v0.2.0-win-x64.zip
+
+# 生成分发 zip 的 SHA256 清单（标准 sha256sum 格式：“<64位哈希>  <zip文件名>”，也可上传为 RotoPad-v0.2.0-win-x64.zip.sha256）
+$hash = (Get-FileHash .\RotoPad-v0.2.0-win-x64.zip -Algorithm SHA256).Hash.ToUpperInvariant()
+"$hash  RotoPad-v0.2.0-win-x64.zip" | Set-Content -Encoding utf8 sha256sums.txt
 ```
 
-版本号统一在根目录 `Directory.Build.props` 的 `<Version>` 维护；发布前更新版本号并打 `vX.Y.Z` 标签，将 `publish/` 三个文件打包为 zip 连同 SHA256 一并上传到 Releases。
+版本号统一在根目录 `Directory.Build.props` 的 `<Version>` 维护；发布前更新版本号并打 `vX.Y.Z` 标签，将 `publish/` 三个文件打包为 zip 连同 `sha256sums.txt`（或 `<zip文件名>.sha256`）一并上传到 Releases。一键更新优先核对 GitHub 资产自带的 SHA256 digest，其次解析 sha256 清单中**对应 zip 文件名**的哈希；若 Release 提供了 sha256 文件但下载失败、找不到该 zip 的有效条目或哈希不一致，会中止更新而不会静默跳过。
 
 ### 本地部署脚本
 
@@ -160,7 +163,8 @@ node tools/generate_icons.mjs
 
 ## 隐私与联网说明
 
-- 所有配置、页面、图标与日志均保存在程序目录下的 `Data/`、`Logs/`；除可选的「开机自启」会在当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入 `RotoPad` 值外，不写其它注册表项，不上传云端。程序本身**不包含遥测、统计或自动更新**。
+- 所有配置、页面、图标与日志均保存在程序目录下的 `Data/`、`Logs/`；除可选的「开机自启」会在当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入 `RotoPad` 值外，不写其它注册表项，不上传云端。程序本身**不包含遥测或统计**。
+- 检查更新（设置 → 关于）：开启「启动时自动检查更新」或手动点击「检查更新」时，仅访问 GitHub Releases 接口读取版本信息；发现新版本只做提醒，不会静默下载或安装，需你在确认框中同意后才会下载并替换程序文件（保留 `Data/`、`Logs/`）。
 - 仅当你主动配置并触发会联网的模块/模板（如打开网址、脚本拉取远程内容、示例模板「更新 GitHub Hosts」）时才会访问网络。
 
 ## 安全软件误报说明

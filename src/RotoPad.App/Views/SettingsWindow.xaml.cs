@@ -2,11 +2,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using RotoPad.App.Infrastructure;
+using RotoPad.App.Services;
 using RotoPad.App.ViewModels;
 using RotoPad.Core.Models;
 using RotoPad.Storage.Backup;
@@ -31,6 +34,13 @@ public partial class SettingsWindow : Window
 
    /// <summary>主题切换是否已随保存落盘（未保存关闭时回滚到进入窗口时的色调）。</summary>
     private bool _themeSaved;
+
+   // ---- 关于 / 更新状态 ----
+    private UpdateInfo? _availableUpdate;
+    private CancellationTokenSource? _updateCts;
+    private bool _isCheckingUpdate;
+    private bool _isUpdating;
+    private bool _isRestartingForUpdate;
 
     public SettingsWindow(AppConfig config, System.Action<AppConfig> onSave,
         System.Collections.Generic.IEnumerable<string?>? availableGroups = null,
@@ -63,6 +73,13 @@ public partial class SettingsWindow : Window
             }
         };
         _onEditHotkey = onEditHotkey;
+        AboutVersionText.Text = "v" + BuildStamp.Version;
+        Closed += (_, _) =>
+        {
+            _updateCts?.Cancel();
+            _updateCts?.Dispose();
+            _updateCts = null;
+        };
         if (allPages is not null)
         {
             _allPages.AddRange(allPages);
@@ -196,6 +213,7 @@ public partial class SettingsWindow : Window
         SectionAutomation.Visibility = tag == "Automation" ? Visibility.Visible : Visibility.Collapsed;
         SectionBackup.Visibility = tag == "Backup" ? Visibility.Visible : Visibility.Collapsed;
         SectionHotkeys.Visibility = tag == "Hotkeys" ? Visibility.Visible : Visibility.Collapsed;
+        SectionAbout.Visibility = tag == "About" ? Visibility.Visible : Visibility.Collapsed;
 
         ThemeSwitchPanel.Visibility = tag == "General" ? Visibility.Visible : Visibility.Collapsed;
 
@@ -208,6 +226,7 @@ public partial class SettingsWindow : Window
             "Automation" => "自动运行与事件触发",
             "Backup" => "数据与备份",
             "Hotkeys" => "热键一览",
+            "About" => "关于",
             _ => "设置"
         };
     }
@@ -556,6 +575,242 @@ public partial class SettingsWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
+
+   // ==================== 关于 / 检查更新 / 一键更新 ====================
+
+    private void SetUpdateStatus(string text, bool isError = false)
+    {
+        UpdateStatusText.Text = text;
+        if (TryFindResource(isError ? "DangerBrush" : "TextSecondaryBrush") is System.Windows.Media.Brush brush)
+        {
+            UpdateStatusText.Foreground = brush;
+        }
+    }
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isCheckingUpdate || _isUpdating) return;
+
+        _isCheckingUpdate = true;
+        CheckUpdateButton.IsEnabled = false;
+        UpdateAvailablePanel.Visibility = Visibility.Collapsed;
+        UpdateProgressPanel.Visibility = Visibility.Collapsed;
+        UpdateStatusText.Text = "正在检查更新…";
+        if (TryFindResource("TextSecondaryBrush") is System.Windows.Media.Brush neutral)
+        {
+            UpdateStatusText.Foreground = neutral;
+        }
+
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _updateCts = cts;
+
+        try
+        {
+            var result = await UpdateService.CheckAsync(BuildStamp.Version, cts.Token);
+            if (!IsLoaded) return;
+
+            if (result.IsUpdateAvailable)
+            {
+                _availableUpdate = result.Info;
+                ShowAvailableUpdate(result.Info);
+                SetUpdateStatus($"发现新版本 v{result.Info.DisplayVersion}");
+            }
+            else
+            {
+                _availableUpdate = null;
+                SetUpdateStatus($"已是最新版本（v{BuildStamp.Version}）");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsLoaded) SetUpdateStatus("已取消检查更新");
+        }
+        catch (UpdateException ex)
+        {
+            if (IsLoaded) SetUpdateStatus("检查失败：" + ex.Message, isError: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"检查更新异常：{ex}");
+            if (IsLoaded) SetUpdateStatus("检查更新失败，请稍后重试。", isError: true);
+        }
+        finally
+        {
+            _isCheckingUpdate = false;
+            if (IsLoaded) CheckUpdateButton.IsEnabled = !_isUpdating;
+        }
+    }
+
+    private void ShowAvailableUpdate(UpdateInfo info)
+    {
+        _availableUpdate = info;
+        UpdateAvailableVersionText.Text = $"发现新版本 v{info.DisplayVersion}";
+        var meta = new System.Collections.Generic.List<string>();
+        if (info.PublishedAt.HasValue)
+        {
+            meta.Add("发布于 " + info.PublishedAt.Value.LocalDateTime.ToString("yyyy-MM-dd HH:mm"));
+        }
+        if (info.AssetSize > 0)
+        {
+            meta.Add($"安装包 {info.AssetSize / 1024.0 / 1024.0:0.0} MB");
+        }
+        UpdateReleaseDateText.Text = string.Join(" · ", meta);
+        UpdateReleaseDateText.Visibility = meta.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateReleaseNotesText.Text = string.IsNullOrWhiteSpace(info.ReleaseNotes)
+            ? "（该版本暂无更新说明）"
+            : info.ReleaseNotes;
+        bool hasAsset = !string.IsNullOrWhiteSpace(info.AssetDownloadUrl);
+        InstallUpdateButton.Content = hasAsset ? "一键更新" : "前往下载";
+        InstallUpdateButton.ToolTip = hasAsset
+            ? "下载并安装新版本（会先弹出确认框）"
+            : "该版本未提供自动更新包，点击打开 Release 页面手动下载";
+        UpdateAvailablePanel.Visibility = Visibility.Visible;
+        UpdateProgressPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdating) return;
+        var info = _availableUpdate;
+        if (info is null) return;
+
+        if (string.IsNullOrWhiteSpace(info.AssetDownloadUrl))
+        {
+            OpenUrl(info.ReleaseUrl);
+            return;
+        }
+
+        // 一键更新前先弹出确认框（版本对比、更新说明、保留 Data/Logs 说明）
+        var confirm = new UpdateConfirmWindow(info, BuildStamp.Version) { Owner = this };
+        TransientTopmost.Apply(confirm, this);
+        if (confirm.ShowDialog() != true) return;
+
+        await RunOneClickUpdateAsync(info);
+    }
+
+    private async Task RunOneClickUpdateAsync(UpdateInfo info)
+    {
+        _isUpdating = true;
+        CheckUpdateButton.IsEnabled = false;
+        InstallUpdateButton.IsEnabled = false;
+        UpdateProgressPanel.Visibility = Visibility.Visible;
+        UpdateProgressBar.IsIndeterminate = true;
+        UpdateProgressBar.Value = 0;
+        UpdateProgressText.Text = "正在下载更新包…";
+        SetUpdateStatus($"正在下载 v{info.DisplayVersion}…");
+
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _updateCts = cts;
+
+        try
+        {
+            var progress = new Progress<double>(fraction =>
+            {
+                if (!IsLoaded) return;
+                if (fraction < 0)
+                {
+                    UpdateProgressBar.IsIndeterminate = true;
+                    UpdateProgressText.Text = "正在下载更新包…";
+                    return;
+                }
+                int pct = (int)Math.Round(fraction * 100);
+                UpdateProgressBar.IsIndeterminate = false;
+                UpdateProgressBar.Value = pct;
+                UpdateProgressText.Text = $"正在下载更新包… {pct}%";
+            });
+
+            var download = await UpdateService.DownloadAsync(info, progress, cts.Token);
+            if (!IsLoaded) return;
+
+            UpdateProgressBar.IsIndeterminate = false;
+            UpdateProgressBar.Value = 100;
+            UpdateProgressText.Text = download.ChecksumVerified
+                ? "下载并校验完成，正在准备更新并重启…"
+                : "下载完成（发布未提供哈希校验值），正在准备更新并重启…";
+            SetUpdateStatus("正在应用更新…");
+
+   // WPF Shutdown 不响应 Closing 的取消；先显式处理未保存编辑器，用户拒绝时根本不启动辅助进程
+            if (System.Windows.Application.Current is App updateApp
+                && !updateApp.TryCloseDirtyEditorsForUpdate(out string? blockedTitle))
+            {
+                SetUpdateStatus($"已取消更新：「{blockedTitle}」有未保存的修改，请先保存并关闭后再重试。", isError: true);
+                UpdateProgressText.Text = "已取消更新（程序文件未被修改）";
+                return;
+            }
+
+            _ = UpdateService.StartUpdater(download.ZipPath);
+            _isRestartingForUpdate = true;
+            Logger.Info($"一键更新：已下载 {download.ZipPath}，准备退出以替换文件");
+            (System.Windows.Application.Current as App)?.ShutdownForUpdate();
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsLoaded)
+            {
+                SetUpdateStatus("已取消更新下载");
+                UpdateProgressPanel.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch (UpdateException ex)
+        {
+            if (IsLoaded)
+            {
+                SetUpdateStatus("更新失败：" + ex.Message, isError: true);
+                UpdateProgressText.Text = "下载失败";
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "一键更新失败");
+            if (IsLoaded)
+            {
+                SetUpdateStatus("更新失败，请稍后重试或前往 GitHub 手动下载。", isError: true);
+                UpdateProgressText.Text = "更新失败";
+            }
+        }
+        finally
+        {
+            _isUpdating = false;
+            if (IsLoaded && !_isRestartingForUpdate)
+            {
+                CheckUpdateButton.IsEnabled = true;
+                InstallUpdateButton.IsEnabled = true;
+            }
+        }
+    }
+
+    private void OpenGitHub_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            UpdateService.OpenRepository();
+        }
+        catch (UpdateException ex)
+        {
+            SetUpdateStatus(ex.Message, isError: true);
+        }
+    }
+
+    private void OpenUrl(string url)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"打开链接失败：{ex.Message}");
+            SetUpdateStatus("无法打开浏览器，请手动访问：" + url, isError: true);
+        }
+    }
 
    /// <summary>立即手动备份一次。无视开关，直接生成一份 Data 快照。</summary>
     private async void BackupNow_Click(object sender, RoutedEventArgs e)

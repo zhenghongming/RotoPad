@@ -115,7 +115,16 @@ public static class ScriptArgs
         string path = Path.Combine(Path.GetTempPath(), "rotopad-cmd-" + Guid.NewGuid().ToString("N") + ".bat");
         // UTF-8 无 BOM + 首行 chcp 65001：cmd 逐行读取批处理，首行执行后后续行按 UTF-8 解码。
         // 之前按系统 OEM 代码页写盘，图标/Emoji/中文在非对应代码页下会静默变成 '?'。
-        File.WriteAllText(path, CmdUtf8Preamble + text, CmdUtf8);
+        string content = CmdUtf8Preamble + text;
+        // cmd.exe 在 UTF-8 代码页下解析「末尾没有换行」的批处理时，会静默丢掉最后一行
+        // （退出码仍为 0、stdout/stderr 全空），末行含多字节字符（如 "echo 你" / "echo 你好 ✅"）时必现，
+        // 而 "echo 你好" / "echo 😀" 等又可能碰巧正常，非常隐蔽。统一补一个 CRLF 保证末行被执行。
+        if (content.Length > 0 && content[^1] != '\n' && content[^1] != '\r')
+        {
+            content += "\r\n";
+        }
+
+        File.WriteAllText(path, content, CmdUtf8);
         tempFilePath = path;
    // 双层引号：cmd 剥掉外层引号后正好还原成带引号的脚本路径（路径含空格也安全）。
         return new ProcessStartInfo("cmd.exe", "/c \"\"" + path + "\"\"");
@@ -157,23 +166,55 @@ public static class ScriptArgs
     private static IEnumerable<string> SplitLines(string? script)
         => (script ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
 
+   /// <summary>未找到 Python 解释器时的友好提示（替代裸 Win32Exception「系统找不到指定的文件」）。</summary>
+    public const string PythonNotFoundMessage =
+        "未找到 Python 3 解释器（python.exe）。请安装 Python 3（勾选 Add python.exe to PATH），" +
+        "或在「设置 → 应用 → 高级应用设置 → 应用执行别名」中启用 Python 的 python.exe 别名后重试。";
+
+    private const string PythonProbeScript =
+        "import sys; raise SystemExit(0 if sys.version_info.major == 3 else 1)";
+
+    private static readonly TimeSpan ProbedPythonCacheLifetime = TimeSpan.FromMinutes(5);
+    private static readonly object PythonProbeCacheGate = new();
+    private static string? _cachedProbedPythonPath;
+    private static DateTimeOffset _cachedProbedPythonExpiryUtc;
+
+    internal sealed record PythonCandidate(string FileName, string[] PrefixArgs, bool NeedsProbe);
+
    /// <summary>
-   /// python 的启动信息：内联脚本经 <c>-c</c> 交给解释器；脚本框里填的是一个存在的 .py 文件路径时
-   /// 按文件运行（保留「填路径」的用法）。<paramref name="workingDirectory"/> 是子进程的工作目录，
-   /// 相对路径按它解析，与解释器看到的一致。
-   ///
-   /// 【为什么需要它】
-   /// 旧写法 <c>new ProcessStartInfo("python.exe", script)</c> 把整段脚本当成**一个参数**，
-   /// python 把它当作脚本文件路径去打开，报「can't open file '…\print'」——内联脚本从来跑不起来。
-   /// 这里脚本经 <see cref="ProcessStartInfo.ArgumentList"/> 逐个传参，不经过命令行拼接，
-   /// 引号、换行、中文都会原样到达解释器。
-   /// （限制：-c 方式下脚本里没有 <c>__file__</c>，命令行总长上限约 3 万字符；超长脚本请存成文件再填路径。）
+   /// python 的启动信息（纯路径解析，不启动进程探测）：内联脚本经 <c>-c</c> 交给解释器；
+   /// 脚本框里填的是一个存在的 .py 文件路径时按文件运行（保留「填路径」的用法）。
+   /// <paramref name="workingDirectory"/> 是子进程的工作目录，相对路径按它解析。
+   /// 生产执行请使用 <see cref="BuildPythonStartInfoAsync"/>，它会验证 WindowsApps 别名确实可运行并统一抛出友好缺失错误。
    /// </summary>
     public static ProcessStartInfo BuildPythonStartInfo(string? script, string? workingDirectory = null)
     {
-        var psi = new ProcessStartInfo("python.exe");
-        string text = (script ?? string.Empty).Trim();
+        var (fileName, prefixArgs) = ResolvePythonInterpreter();
+        return CreatePythonStartInfo(fileName, prefixArgs, script, workingDirectory);
+    }
 
+   /// <summary>
+   /// 构建可直接执行的 Python 启动信息：统一在 Core 完成解释器选择与 Store 别名可用性验证；
+   /// 若所有候选都不可用（含商店跳转占位/已关闭别名），直接抛 <see cref="InvalidOperationException"/>（消息为
+   /// <see cref="PythonNotFoundMessage"/>），调用方无需再按裸 <c>python.exe</c> 文件名各自判断。
+   /// </summary>
+    public static async Task<ProcessStartInfo> BuildPythonStartInfoAsync(
+        string? script, string? workingDirectory = null, CancellationToken ct = default)
+    {
+        var (fileName, prefixArgs) = await ResolveWorkingPythonInterpreterAsync(ct: ct).ConfigureAwait(false);
+        return CreatePythonStartInfo(fileName, prefixArgs, script, workingDirectory);
+    }
+
+    private static ProcessStartInfo CreatePythonStartInfo(
+        string fileName, IEnumerable<string> prefixArgs, string? script, string? workingDirectory)
+    {
+        var psi = new ProcessStartInfo(fileName);
+        foreach (string arg in prefixArgs)
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
+        string text = (script ?? string.Empty).Trim();
         if (text.EndsWith(".py", StringComparison.OrdinalIgnoreCase) && text.IndexOfAny(new[] { '\r', '\n' }) < 0)
         {
             string candidate = !string.IsNullOrEmpty(workingDirectory) && !Path.IsPathRooted(text)
@@ -189,6 +230,268 @@ public static class ScriptArgs
         psi.ArgumentList.Add("-c");
         psi.ArgumentList.Add(script ?? string.Empty);
         return psi;
+    }
+
+    /// <summary>
+    /// 按顺序返回 Python 3 候选解释器（纯文件查找，不启动进程）：
+    /// <list type="number">
+    /// <item>PATH 中非 WindowsApps 的真实 <c>python.exe</c> / <c>python3.exe</c>（尊重虚拟环境/自定义安装优先）；</item>
+    /// <item>Python 官方启动器 <c>py.exe</c>（PATH 或 %WINDIR%\py.exe），参数前缀 <c>-3</c>（运行时探测是否有 Python 3）；</item>
+    /// <item>经典安装目录 <c>%LOCALAPPDATA%\Programs\Python\Python3*\python.exe</c> 与 <c>%ProgramFiles%\Python3*\python.exe</c>（按版本号倒序）；</item>
+    /// <item>WindowsApps 应用执行别名（含 PATH 与 %LOCALAPPDATA% 兜底；可能是 App Installer 商店跳转占位或已关闭别名，需实跑探测）。</item>
+    /// </list>
+    /// 注：解释器路径参数化仅用于测试；传 null 时读取当前进程环境变量。
+    /// </summary>
+    public static (string FileName, string[] PrefixArgs) ResolvePythonInterpreter(
+        string? pathValue = null, string? localAppData = null, string? programFiles = null, string? windowsDir = null)
+    {
+        var candidates = EnumeratePythonCandidates(pathValue, localAppData, programFiles, windowsDir);
+        return candidates.Count > 0
+            ? (candidates[0].FileName, candidates[0].PrefixArgs)
+            : ("python.exe", Array.Empty<string>());
+    }
+
+    internal static List<PythonCandidate> EnumeratePythonCandidates(
+        string? pathValue = null, string? localAppData = null, string? programFiles = null, string? windowsDir = null)
+    {
+        pathValue ??= Environment.GetEnvironmentVariable("PATH");
+        localAppData ??= Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        programFiles ??= Environment.GetEnvironmentVariable("ProgramFiles");
+        windowsDir ??= Environment.GetEnvironmentVariable("WINDIR");
+
+        var dirs = new List<string>();
+        foreach (string raw in (pathValue ?? string.Empty).Split(Path.PathSeparator))
+        {
+            string d = raw.Trim().Trim('"');
+            if (d.Length > 0)
+            {
+                dirs.Add(d);
+            }
+        }
+
+        var result = new List<PythonCandidate>();
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddCandidate(string file, string[] prefixArgs, bool needsProbe)
+        {
+            if (File.Exists(file) && seenPaths.Add(file))
+            {
+                result.Add(new PythonCandidate(file, prefixArgs, needsProbe));
+            }
+        }
+
+        // 1) PATH 中 WindowsApps 以外的真实 python.exe / python3.exe。
+        foreach (string d in dirs)
+        {
+            if (IsWindowsAppsDir(d)) continue;
+            foreach (string name in new[] { "python.exe", "python3.exe" })
+            {
+                AddCandidate(Path.Combine(d, name), Array.Empty<string>(), needsProbe: false);
+            }
+        }
+
+        // 2) py 启动器（PATH 优先，其次 %WINDIR%\py.exe）：py -3 也可能只剩残留启动器而没有 Python 3，需实跑验证。
+        foreach (string d in dirs)
+        {
+            AddCandidate(Path.Combine(d, "py.exe"), new[] { "-3" }, needsProbe: true);
+        }
+        if (!string.IsNullOrEmpty(windowsDir))
+        {
+            AddCandidate(Path.Combine(windowsDir, "py.exe"), new[] { "-3" }, needsProbe: true);
+        }
+
+        // 3) 经典安装目录：必须排在 WindowsApps 别名之前——Windows 自带的 App Installer 重定向别名
+        //    在未安装商店 Python 或别名被关闭时也可能存在，不能让它遮蔽本机真实 Python。
+        //    跨 local / ProgramFiles 两个根目录统一按版本号倒序。
+        var installRoots = new List<string>();
+        if (!string.IsNullOrEmpty(localAppData))
+        {
+            installRoots.Add(Path.Combine(localAppData, "Programs", "Python"));
+        }
+        if (!string.IsNullOrEmpty(programFiles))
+        {
+            installRoots.Add(programFiles);
+        }
+
+        var classicExes = new List<(int Version, string Exe)>();
+        foreach (string root in installRoots)
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (string sub in Directory.EnumerateDirectories(root, "Python3*"))
+            {
+                string name = Path.GetFileName(sub);
+                if (int.TryParse(name.AsSpan("Python3".Length), out int ver))
+                {
+                    string exe = Path.Combine(sub, "python.exe");
+                    if (File.Exists(exe))
+                    {
+                        classicExes.Add((ver, exe));
+                    }
+                }
+            }
+        }
+        foreach (var (_, exe) in classicExes.OrderByDescending(x => x.Version))
+        {
+            AddCandidate(exe, Array.Empty<string>(), needsProbe: false);
+        }
+
+        // 4) WindowsApps 应用执行别名（放最后；运行时逐个短超时探测，跳过商店跳转占位和已关闭别名）。
+        foreach (string d in dirs)
+        {
+            if (!IsWindowsAppsDir(d)) continue;
+            foreach (string name in new[] { "python.exe", "python3.exe" })
+            {
+                AddCandidate(Path.Combine(d, name), Array.Empty<string>(), needsProbe: true);
+            }
+        }
+        if (!string.IsNullOrEmpty(localAppData))
+        {
+            string aliasDir = Path.Combine(localAppData, "Microsoft", "WindowsApps");
+            foreach (string name in new[] { "python.exe", "python3.exe" })
+            {
+                AddCandidate(Path.Combine(aliasDir, name), Array.Empty<string>(), needsProbe: true);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 解析实际可用的 Python 3 解释器：PATH 中非 WindowsApps 的真实可执行文件 / 经典安装目录直接采用；
+    /// py 启动器（验证 -3 可用性）与 WindowsApps 别名做短超时 Python 3 实跑探测（结果短时缓存，避免每次脚本都多启动一次解释器）。
+    /// 全部不可用时统一抛 <see cref="PythonNotFoundMessage"/>。
+    /// </summary>
+    internal static async Task<(string FileName, string[] PrefixArgs)> ResolveWorkingPythonInterpreterAsync(
+        string? pathValue = null, string? localAppData = null, string? programFiles = null, string? windowsDir = null,
+        Func<ProcessStartInfo, CancellationToken, Task<bool>>? probeAsync = null,
+        bool useCache = true, CancellationToken ct = default)
+    {
+        bool defaultEnvironment = pathValue is null && localAppData is null && programFiles is null && windowsDir is null;
+        var candidates = EnumeratePythonCandidates(pathValue, localAppData, programFiles, windowsDir);
+        probeAsync ??= ProbePythonAsync;
+
+        // 优先复用上次探测成功的候选，避免每次都重新探测排在前面的坏别名。
+        if (useCache && defaultEnvironment)
+        {
+            string? cachedPath;
+            DateTimeOffset expiry;
+            lock (PythonProbeCacheGate)
+            {
+                cachedPath = _cachedProbedPythonPath;
+                expiry = _cachedProbedPythonExpiryUtc;
+            }
+            if (cachedPath is not null && DateTimeOffset.UtcNow < expiry)
+            {
+                var cachedCandidate = candidates.FirstOrDefault(c =>
+                    c.NeedsProbe && string.Equals(c.FileName, cachedPath, StringComparison.OrdinalIgnoreCase));
+                if (cachedCandidate is not null)
+                {
+                    return (cachedCandidate.FileName, cachedCandidate.PrefixArgs);
+                }
+            }
+        }
+
+        foreach (PythonCandidate candidate in candidates)
+        {
+            if (!candidate.NeedsProbe)
+            {
+                return (candidate.FileName, candidate.PrefixArgs);
+            }
+
+            var probePsi = new ProcessStartInfo(candidate.FileName)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (string arg in candidate.PrefixArgs) probePsi.ArgumentList.Add(arg);
+            probePsi.ArgumentList.Add("-c");
+            probePsi.ArgumentList.Add(PythonProbeScript);
+
+            bool usable;
+            try
+            {
+                usable = await probeAsync(probePsi, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                usable = false;
+            }
+
+            if (!usable) continue;
+
+            if (useCache && defaultEnvironment)
+            {
+                lock (PythonProbeCacheGate)
+                {
+                    _cachedProbedPythonPath = candidate.FileName;
+                    _cachedProbedPythonExpiryUtc = DateTimeOffset.UtcNow + ProbedPythonCacheLifetime;
+                }
+            }
+            return (candidate.FileName, candidate.PrefixArgs);
+        }
+
+        throw new InvalidOperationException(PythonNotFoundMessage);
+    }
+
+    private static async Task<bool> ProbePythonAsync(ProcessStartInfo psi, CancellationToken ct)
+    {
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+
+        Process? p = null;
+        try
+        {
+            p = Process.Start(psi);
+            if (p is null) return false;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(3));
+            Task<string> outTask = p.StandardOutput.ReadToEndAsync();
+            Task<string> errTask = p.StandardError.ReadToEndAsync();
+
+            await p.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            await Task.WhenAll(outTask, errTask).WaitAsync(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+            return p.ExitCode == 0;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            TryKillProbe(p);
+            throw;
+        }
+        catch
+        {
+            // 超时、商店跳转占位（通常退出码 9009）或已关闭别名无法启动：跳过该候选。
+            TryKillProbe(p);
+            return false;
+        }
+        finally
+        {
+            p?.Dispose();
+        }
+    }
+
+    private static void TryKillProbe(Process? p)
+    {
+        if (p is null) return;
+        try
+        {
+            if (!p.HasExited) p.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // 进程已退出或无权限时忽略
+        }
+    }
+
+    private static bool IsWindowsAppsDir(string dir)
+    {
+        string norm = dir.Replace('/', '\\').TrimEnd('\\');
+        return norm.EndsWith("microsoft\\windowsapps", StringComparison.OrdinalIgnoreCase);
     }
 
    /// <summary>

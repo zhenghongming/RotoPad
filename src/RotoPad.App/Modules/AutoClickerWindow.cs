@@ -14,6 +14,8 @@ using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using Orientation = System.Windows.Controls.Orientation;
 using TextBox = System.Windows.Controls.TextBox;
 using Brushes = System.Windows.Media.Brushes;
+// WinForms 也有 NumericUpDown，显式指向 RotoPad 自己的控件
+using NumericUpDown = RotoPad.App.Controls.NumericUpDown;
 
 namespace RotoPad.App.Modules;
 
@@ -36,8 +38,8 @@ internal sealed class AutoClickerWindow : Window
 
     private readonly StackPanel _settingsPanel;
     private readonly StackPanel _runningPanel;
-    private readonly TextBox _countBox;
-    private readonly TextBox _intervalBox;
+    private readonly NumericUpDown _countBox;
+    private readonly NumericUpDown _intervalBox;
     private readonly ComboBox _buttonCombo;
     private readonly TextBlock _statusTb;
     private readonly TextBlock _errorTb;
@@ -64,8 +66,27 @@ internal sealed class AutoClickerWindow : Window
    // ---------- 设置面板 ----------
         _settingsPanel = new StackPanel();
 
-        _countBox = new TextBox { Text = defCount.ToString(CultureInfo.InvariantCulture) };
-        _intervalBox = new TextBox { Text = defInterval.ToString("0.##", CultureInfo.InvariantCulture) };
+        _countBox = new NumericUpDown
+        {
+            Width = 140,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Minimum = 1,
+            Maximum = 100000, // 明确业务上限，避免超大 double 转 int 饱和成 int.MaxValue 后绕过校验
+            Step = 1,
+            Kind = NumericInputKind.PositiveInteger, // 循环次数：正整数，步进 1
+            ToolTip = "循环次数（1–100000 的整数，步进 1）",
+            Value = defCount
+        };
+        _intervalBox = new NumericUpDown
+        {
+            Width = 140,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Minimum = 0.05, // 与启动校验一致：最小 0.05 秒
+            Step = 0.05,
+            Kind = NumericInputKind.PositiveDecimal, // 点击间隔（秒）：正数，可带小数，步进 0.05
+            FormatString = "0.####", // 保留至少 4 位小数，避免 0.125 被显示成 0.13 但按原值运行
+            Value = defInterval
+        };
         _buttonCombo = new ComboBox();
         _buttonCombo.Items.Add("左键");
         _buttonCombo.Items.Add("右键");
@@ -129,12 +150,15 @@ internal sealed class AutoClickerWindow : Window
 
     private void OnStartClicked(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(_countBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) || count < 1)
+        double countValue = _countBox.Value;
+        if (!double.IsFinite(countValue) || countValue < 1 || countValue > 100000)
         {
-            ShowError("循环次数必须为不小于 1 的整数");
+            ShowError("循环次数必须为 1–100000 的整数");
             return;
         }
-        if (!double.TryParse(_intervalBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out double interval) || interval < 0.05)
+        int count = (int)Math.Round(countValue);
+        double interval = _intervalBox.Value;
+        if (!double.IsFinite(interval) || interval < 0.05)
         {
             ShowError("点击间隔须 ≥ 0.05 秒");
             return;

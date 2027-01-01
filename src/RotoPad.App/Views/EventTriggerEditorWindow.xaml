@@ -1,6 +1,8 @@
 <Window x:Class="RotoPad.App.Views.EventTriggerEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+        xmlns:controls="clr-namespace:RotoPad.App.Controls"
         Title="事件触发规则"
         Width="460" Height="520"
         WindowStartupLocation="CenterOwner"
@@ -57,7 +59,9 @@
                      ToolTip="可选，支持 {事件输出参数} 插值（如 {text}）。组合动作里用 {params} 引用；「启动程序」类型的动作把它追加为命令行参数。"/>
 
             <TextBlock Grid.Row="7" Grid.Column="0" Text="延时(秒)" FontWeight="Bold" VerticalAlignment="Center"/>
-            <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding DelaySeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+            <controls:NumericUpDown Grid.Row="7" Grid.Column="1" Value="{Binding DelaySeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"
+                     Width="132" HorizontalAlignment="Left" Minimum="0" Maximum="2147483647" Step="1" Kind="NonNegativeInteger"
+                     ToolTip="命中后延时执行的秒数（非负整数，0 = 不延时，步进 1）"/>
 
             <TextBlock Grid.Row="8" Grid.Column="0" Text="限定主机" FontWeight="Bold" VerticalAlignment="Center"/>
             <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding LimitHost, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>

@@ -15,29 +15,29 @@ internal static class Radial3DStyleTests
     {
         Console.WriteLine("轮盘 3D 立体样式与 3D 透视投影:");
 
-   // 1) 默认配置与顺序校验（方向 A → 方向 C → 方向 B → 经典平面）
+   // 1) 默认配置与枚举校验（下拉顺序：经典平面 2D（默认）→ 机械盘 → 实体键帽 → 全息）
         var cfg = new RadialMenuConfig();
-        EngineSmokeTests.AssertEq("默认 3D 样式为方向 A（精密阶梯机械盘）", cfg.Wheel3DStyle, Radial3DStyle.MachinedDeck);
+        EngineSmokeTests.AssertEq("默认样式为经典平面 2D", cfg.Wheel3DStyle, Radial3DStyle.Flat);
         EngineSmokeTests.AssertEq("方向 A 枚举值=0", (int)Radial3DStyle.MachinedDeck, 0);
         EngineSmokeTests.AssertEq("方向 C 枚举值=1", (int)Radial3DStyle.TactileHardware, 1);
         EngineSmokeTests.AssertEq("方向 B 枚举值=2", (int)Radial3DStyle.TiltedHolo, 2);
         EngineSmokeTests.AssertEq("经典平面枚举值=3", (int)Radial3DStyle.Flat, 3);
-        EngineSmokeTests.AssertEq("方向 B 视差微倾默认关闭", cfg.HoloParallaxTilt, false);
+        EngineSmokeTests.AssertEq("方向 B 视差微倾默认开启", cfg.HoloParallaxTilt, true);
 
    // 非法枚举值自动回退默认值
         cfg.Wheel3DStyle = (Radial3DStyle)99;
-        EngineSmokeTests.AssertEq("非法 3D 样式回退默认方向 A", cfg.Effective3DStyle, Radial3DStyle.MachinedDeck);
+        EngineSmokeTests.AssertEq("非法样式回退默认经典平面 2D", cfg.Effective3DStyle, Radial3DStyle.Flat);
 
    // 2) JSON 序列化往返 + 旧配置缺少 wheel3DStyle 字段兼容
         cfg.Wheel3DStyle = Radial3DStyle.TiltedHolo;
-        cfg.HoloParallaxTilt = true;
+        cfg.HoloParallaxTilt = false;
         string json = JsonSerializer.Serialize(cfg);
         var roundTrip = JsonSerializer.Deserialize<RadialMenuConfig>(json);
         EngineSmokeTests.Assert("3D 样式配置往返非 null", roundTrip is not null);
         if (roundTrip is not null)
         {
             EngineSmokeTests.AssertEq("往返保留 Wheel3DStyle=TiltedHolo", roundTrip.Wheel3DStyle, Radial3DStyle.TiltedHolo);
-            EngineSmokeTests.AssertEq("往返保留 HoloParallaxTilt=true", roundTrip.HoloParallaxTilt, true);
+            EngineSmokeTests.AssertEq("往返保留 HoloParallaxTilt=false（显式关闭不被默认值覆盖）", roundTrip.HoloParallaxTilt, false);
         }
 
    // 模拟旧配置 JSON（未写 wheel3DStyle / holoParallaxTilt，或仍带已移除的 hardwareChassis）→ 正常反序列化并取默认值
@@ -45,8 +45,8 @@ internal static class Radial3DStyleTests
         EngineSmokeTests.Assert("旧配置反序列化成功", legacy is not null);
         if (legacy is not null)
         {
-            EngineSmokeTests.AssertEq("旧配置缺字段默认方向 A", legacy.Effective3DStyle, Radial3DStyle.MachinedDeck);
-            EngineSmokeTests.AssertEq("旧配置缺字段视差默认关闭", legacy.HoloParallaxTilt, false);
+            EngineSmokeTests.AssertEq("旧配置缺字段默认经典平面 2D", legacy.Effective3DStyle, Radial3DStyle.Flat);
+            EngineSmokeTests.AssertEq("旧配置缺字段视差默认开启", legacy.HoloParallaxTilt, true);
         }
 
    // 3) 方向 B 3D 透视投影 + 逆透视射线求交精度校验

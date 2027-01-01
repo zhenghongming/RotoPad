@@ -33,32 +33,51 @@
     </Window.Resources>
 
     <Grid>
-        <!-- 主画布：绘制扇形背景 + 放置动作内容（全部 IsHitTestVisible=false，不接收鼠标事件） -->
-        <Canvas x:Name="RingCanvas" Background="Transparent"/>
+        <!-- 主画布：绘制扇形背景（全部 IsHitTestVisible=false，不接收鼠标事件） -->
+        <Canvas x:Name="RingCanvas" Background="Transparent" Panel.ZIndex="0"/>
 
-        <!-- 方向指示线（代码驱动颜色+位置，不拦截鼠标） -->
+        <!-- 方向指示线：保留中心到鼠标的连线；置于扇区之上(Z=3)、图标文字层 ContentCanvas(Z=6) 之下，
+             既保留方向指示作用，又不压盖内圈图标与文字 -->
         <Line x:Name="Indicator" StrokeThickness="2.5"
               StrokeEndLineCap="Round" Visibility="Collapsed"
-              HorizontalAlignment="Left" VerticalAlignment="Top"
+              HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="3"
               IsHitTestVisible="False"/>
 
-        <!-- 中心提示区（扩展圈命中时显示：通用操作=红色文本 / 拖拽动作=图标+红色文本；内圈命中时保持空白） -->
-        <Border x:Name="HubBorder" CornerRadius="{DynamicResource RadiusXs}" Padding="4,2"
-                Background="Transparent" BorderThickness="0"
-                HorizontalAlignment="Center" VerticalAlignment="Center" Panel.ZIndex="10"
+        <!-- 2D 槽位内容层（图标/徽章/文字与子菜单圆盘；全部 IsHitTestVisible=false） -->
+        <Canvas x:Name="ContentCanvas" Background="Transparent"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="6"
+                IsHitTestVisible="False"/>
+
+        <!-- 动作全名提示：默认显示为盘缘外的胶囊铭牌（位置由 ShowHubHint* 计算）；关闭铭牌开关时回到中心小框 -->
+        <Border x:Name="HubBorder" CornerRadius="13" Padding="10,4"
+                Background="Transparent" BorderThickness="1"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="10"
                 IsHitTestVisible="False">
-            <Grid>
-                <StackPanel x:Name="HubContent" Orientation="Vertical"
-                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Visibility="Collapsed" IsHitTestVisible="False">
-                    <Image x:Name="HubIcon" Width="20" Height="20" Stretch="Uniform"
-                           Visibility="Collapsed" IsHitTestVisible="False"/>
-                    <TextBlock x:Name="HubText" Text="" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource AccentBrush}"
-                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                               MaxWidth="60" TextAlignment="Center"
-                               HorizontalAlignment="Center" IsHitTestVisible="False"/>
-                </StackPanel>
-            </Grid>
+            <StackPanel x:Name="HubContent" Orientation="Horizontal"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Visibility="Collapsed" IsHitTestVisible="False">
+                <Image x:Name="HubIcon" Width="18" Height="18" Stretch="Uniform"
+                       Margin="0,0,6,0" VerticalAlignment="Center"
+                       Visibility="Collapsed" IsHitTestVisible="False"/>
+                <TextBlock x:Name="HubText" Text="" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
+                           FontWeight="Medium" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" TextAlignment="Center"
+                           HorizontalAlignment="Center" IsHitTestVisible="False"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 跟随鼠标的轻量全名浮签（2D 子项/隐藏文字动作提示；圆润小胶囊、不挡光标、不拦截事件） -->
+        <Border x:Name="CursorTip" CornerRadius="8" Padding="7,3" BorderThickness="1"
+                Background="Transparent" Visibility="Collapsed"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="50"
+                IsHitTestVisible="False">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Image x:Name="CursorTipIcon" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0"
+                       VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <TextBlock x:Name="CursorTipText" FontSize="11.5" FontWeight="Medium"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                           IsHitTestVisible="False"/>
+            </StackPanel>
         </Border>
 
         <!-- ★ 顶层透明覆盖网格：唯一接收鼠标事件的元素 ★

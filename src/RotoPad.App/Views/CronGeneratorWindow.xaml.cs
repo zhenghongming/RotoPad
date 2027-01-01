@@ -350,11 +350,11 @@ public partial class CronGeneratorWindow : Window
             _rbPeriod = new RadioButton { Content = "周期", GroupName = GroupName(), VerticalAlignment = System.Windows.VerticalAlignment.Center };
             periodRow.Children.Add(_rbPeriod);
             periodRow.Children.Add(Lbl(" 从 "));
-            _from = NumBox(); periodRow.Children.Add(_from);
+            _from = NumBox(_min, InputMax); periodRow.Children.Add(_from);
             periodRow.Children.Add(Lbl(" 到 "));
-            _to = NumBox(); periodRow.Children.Add(_to);
+            _to = NumBox(_min, InputMax); periodRow.Children.Add(_to);
             periodRow.Children.Add(Lbl(" 每 "));
-            _step = NumBox(); periodRow.Children.Add(_step);
+            _step = NumBox(1, InputMax); periodRow.Children.Add(_step);
             periodRow.Children.Add(Lbl(" " + _unit + "（步长可选）"));
 
    // 指定值行
@@ -426,13 +426,21 @@ public partial class CronGeneratorWindow : Window
 
         private string GroupName() => "cron_" + _name;
 
-        private static TextBox NumBox() => new TextBox
+        private static TextBox NumBox(int min, int max)
         {
-            Width = 44,
-            Margin = new Thickness(2, 0, 2, 0),
-            VerticalContentAlignment = System.Windows.VerticalAlignment.Center,
-            VerticalAlignment = System.Windows.VerticalAlignment.Center
-        };
+            var box = new TextBox
+            {
+                Width = 44,
+                Margin = new Thickness(2, 0, 2, 0),
+                VerticalContentAlignment = System.Windows.VerticalAlignment.Center,
+                VerticalAlignment = System.Windows.VerticalAlignment.Center
+            };
+            // Cron 数值框只允许非负整数，并按字段范围（如秒 0-59、时 0-23）拦截越界输入
+            NumericInput.SetKind(box, NumericInputKind.NonNegativeInteger);
+            NumericInput.SetMin(box, min);
+            NumericInput.SetMax(box, max);
+            return box;
+        }
 
         private static TextBlock Lbl(string text, int fontSize = 12, bool gray = false)
         {

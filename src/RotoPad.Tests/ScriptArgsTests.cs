@@ -89,19 +89,27 @@ internal static class ScriptArgsTests
    /// 旧写法 <c>new ProcessStartInfo("python.exe", script)</c> 把整段脚本当成一个参数，
    /// python 把它当作脚本文件路径去打开（can't open file）——内联脚本从来跑不起来。
    /// 修法：内联脚本经 ArgumentList 以 -c 传入；填的是存在的 .py 路径时按文件运行。
+   /// 解释器由 <see cref="ScriptArgs.ResolvePythonInterpreter"/> 定位（py 启动器会带 -3 前缀）。
    /// （本机不一定装了 python，这里只验证纯逻辑，不启动解释器。）
    /// </summary>
     private static void RunPythonCases()
     {
+        static int PrefixCount(ProcessStartInfo psi) => psi.ArgumentList.Count > 0 && psi.ArgumentList[0] == "-3" ? 1 : 0;
+
         const string inline = "import sys\nprint(\"你好 'x' 100%\", sys.argv[1:])\n";
         var psi = ScriptArgs.BuildPythonStartInfo(inline);
-        EngineSmokeTests.AssertEq("python：内联脚本以 -c 交给解释器", psi.ArgumentList.Count > 0 ? psi.ArgumentList[0] : null, "-c");
-        EngineSmokeTests.AssertEq("python：脚本原样作为独立参数", psi.ArgumentList.Count > 1 ? psi.ArgumentList[1] : null, inline);
-        EngineSmokeTests.AssertEq("python：进程名", psi.FileName, "python.exe");
+        int pre = PrefixCount(psi);
+        EngineSmokeTests.AssertEq("python：内联脚本以 -c 交给解释器", psi.ArgumentList.Count > pre ? psi.ArgumentList[pre] : null, "-c");
+        EngineSmokeTests.AssertEq("python：脚本原样作为独立参数", psi.ArgumentList.Count > pre + 1 ? psi.ArgumentList[pre + 1] : null, inline);
+        EngineSmokeTests.Assert("python：进程名为 python 完整路径（未安装时回退 python.exe）",
+            psi.FileName.EndsWith("python.exe", StringComparison.OrdinalIgnoreCase)
+            || psi.FileName.EndsWith("python3.exe", StringComparison.OrdinalIgnoreCase)
+            || psi.FileName.EndsWith("py.exe", StringComparison.OrdinalIgnoreCase), psi.FileName);
         EngineSmokeTests.Assert("python：不经命令行字符串拼接", string.IsNullOrEmpty(psi.Arguments), psi.Arguments);
 
+        var emptyPsi = ScriptArgs.BuildPythonStartInfo(null);
         EngineSmokeTests.AssertEq("python：空脚本同样走 -c（不抛异常）",
-            ScriptArgs.BuildPythonStartInfo(null).ArgumentList.Count, 2);
+            emptyPsi.ArgumentList.Count - PrefixCount(emptyPsi), 2);
 
         string dir = Path.Combine(Path.GetTempPath(), "rotopad_py_args_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -111,21 +119,246 @@ internal static class ScriptArgsTests
             File.WriteAllText(file, "print(1)");
 
             var byFile = ScriptArgs.BuildPythonStartInfo(file);
-            EngineSmokeTests.AssertEq("python：存在的 .py 路径按文件运行", byFile.ArgumentList.Count > 0 ? byFile.ArgumentList[0] : null, file);
-            EngineSmokeTests.AssertEq("python：按文件运行时不带 -c", byFile.ArgumentList.Count, 1);
+            int fp = PrefixCount(byFile);
+            EngineSmokeTests.AssertEq("python：存在的 .py 路径按文件运行", byFile.ArgumentList.Count > fp ? byFile.ArgumentList[fp] : null, file);
+            EngineSmokeTests.AssertEq("python：按文件运行时不带 -c", byFile.ArgumentList.Count - fp, 1);
 
             var byRelative = ScriptArgs.BuildPythonStartInfo("  s.py  ", dir);
-            EngineSmokeTests.AssertEq("python：相对路径按工作目录解析", byRelative.ArgumentList.Count > 0 ? byRelative.ArgumentList[0] : null, "s.py");
+            int rp = PrefixCount(byRelative);
+            EngineSmokeTests.AssertEq("python：相对路径按工作目录解析", byRelative.ArgumentList.Count > rp ? byRelative.ArgumentList[rp] : null, "s.py");
 
             var missing = ScriptArgs.BuildPythonStartInfo(@"Data\scripts\not_there.py", dir);
-            EngineSmokeTests.Assert("python：路径不存在 → 当作内联脚本（-c）", missing.ArgumentList.Count == 2 && missing.ArgumentList[0] == "-c");
+            int mp = PrefixCount(missing);
+            EngineSmokeTests.Assert("python：路径不存在 → 当作内联脚本（-c）",
+                missing.ArgumentList.Count - mp == 2 && missing.ArgumentList[mp] == "-c");
 
             var multiLine = ScriptArgs.BuildPythonStartInfo("print(1)\n# x.py", dir);
-            EngineSmokeTests.Assert("python：多行内容不会被当成文件路径", multiLine.ArgumentList.Count == 2 && multiLine.ArgumentList[0] == "-c");
+            int mlp = PrefixCount(multiLine);
+            EngineSmokeTests.Assert("python：多行内容不会被当成文件路径",
+                multiLine.ArgumentList.Count - mlp == 2 && multiLine.ArgumentList[mlp] == "-c");
         }
         finally
         {
             try { Directory.Delete(dir, recursive: true); } catch { /* 忽略清理失败 */ }
+        }
+
+        RunPythonResolverCases();
+    }
+
+   /// <summary>
+   /// Python 解释器定位回归测试（复现「明明装了 Store 版 Python，PATH 里却漏了 WindowsApps，
+   /// 结果运行示例报找不到 python.exe」的场景，以及 py 启动器与经典安装目录回退）。
+   /// </summary>
+    private static void RunPythonResolverCases()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "rotopad_py_resolve_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string pathDir = Path.Combine(root, "bin");
+            string winApps = Path.Combine(root, "Local", "Microsoft", "WindowsApps");
+            string winDir = Path.Combine(root, "Win");
+            string pfDir = Path.Combine(root, "PF");
+            Directory.CreateDirectory(pathDir);
+            Directory.CreateDirectory(winApps);
+            Directory.CreateDirectory(winDir);
+            Directory.CreateDirectory(pfDir);
+
+            string sep = Path.PathSeparator.ToString();
+            string winAppsPathValue = winApps; // 仅 WindowsApps 在 PATH
+            string emptyPathValue = Path.Combine(root, "empty-bin"); // 连 WindowsApps 都不在 PATH
+
+            // 1) 真实复现场景：PATH 里没有 WindowsApps，Store Python 别名按 LOCALAPPDATA 兜底命中
+            string aliasPy = Path.Combine(winApps, "python.exe");
+            File.WriteAllText(aliasPy, "alias");
+            var byAliasFallback = ScriptArgs.ResolvePythonInterpreter(emptyPathValue, Path.Combine(root, "Local"), pfDir, winDir);
+            EngineSmokeTests.AssertEq("python定位：PATH 缺 WindowsApps 时按 LOCALAPPDATA 找到 Store 别名",
+                byAliasFallback.FileName, aliasPy);
+            EngineSmokeTests.AssertEq("python定位：Store 别名无需额外前缀", byAliasFallback.PrefixArgs.Length, 0);
+
+            // 2) WindowsApps 别名在 PATH 中：优先返回真实安装路径而非 0 字节占位（若同 PATH 有真 python）
+            string realDir = Path.Combine(root, "real-python");
+            Directory.CreateDirectory(realDir);
+            string realPy = Path.Combine(realDir, "python.exe");
+            File.WriteAllText(realPy, "real");
+            var realFirst = ScriptArgs.ResolvePythonInterpreter(winAppsPathValue + sep + realDir, Path.Combine(root, "Local"), pfDir, winDir);
+            EngineSmokeTests.AssertEq("python定位：PATH 中的真实 python.exe 优先于 Store 占位", realFirst.FileName, realPy);
+
+            // 3) py 启动器优先级高于 Store 别名，且前缀为 -3
+            string pyExe = Path.Combine(winDir, "py.exe");
+            File.WriteAllText(pyExe, "py");
+            File.Delete(realPy);
+            var byPy = ScriptArgs.ResolvePythonInterpreter(winAppsPathValue, Path.Combine(root, "Local"), pfDir, winDir);
+            EngineSmokeTests.AssertEq("python定位：py.exe 优先于 Store 别名", byPy.FileName, pyExe);
+            EngineSmokeTests.Assert("python定位：py.exe 带 -3 前缀", byPy.PrefixArgs.Length == 1 && byPy.PrefixArgs[0] == "-3");
+
+            // 4) py 也不存在时回落 Store 别名（PATH 里的）
+            File.Delete(pyExe);
+            var byPathStub = ScriptArgs.ResolvePythonInterpreter(winAppsPathValue, Path.Combine(root, "Local"), pfDir, winDir);
+            EngineSmokeTests.AssertEq("python定位：无真实 python 与 py 时使用 PATH 中 Store 别名", byPathStub.FileName, aliasPy);
+
+            // 5) 经典安装目录回退：按数字版本倒序（Python313 优先于 Python39）
+            string localPyRoot = Path.Combine(root, "Local", "Programs", "Python");
+            string py39 = Path.Combine(localPyRoot, "Python39");
+            string py313 = Path.Combine(localPyRoot, "Python313");
+            Directory.CreateDirectory(py39);
+            Directory.CreateDirectory(py313);
+            File.WriteAllText(Path.Combine(py39, "python.exe"), "39");
+            string py313Exe = Path.Combine(py313, "python.exe");
+            File.WriteAllText(py313Exe, "313");
+            File.Delete(aliasPy); // 排除前面用例创建的 Store 别名，单独验证经典目录回退
+            var byClassic = ScriptArgs.ResolvePythonInterpreter(emptyPathValue, Path.Combine(root, "Local"), pfDir, winDir);
+            EngineSmokeTests.AssertEq("python定位：经典安装目录按版本号倒序选择", byClassic.FileName, py313Exe);
+
+            // 6) 全部不存在：同步纯路径接口回退裸 python.exe，不抛异常
+            var none = ScriptArgs.ResolvePythonInterpreter(emptyPathValue, Path.Combine(root, "NoLocal"), Path.Combine(root, "NoPF"), Path.Combine(root, "NoWin"));
+            EngineSmokeTests.AssertEq("python定位：完全未安装时回退 python.exe", none.FileName, "python.exe");
+
+            // 7) WindowsApps 跳转别名与经典安装共存（无 py.exe）：经典安装必须优先，不能被 0 字节/重定向占位遮蔽
+            File.WriteAllText(aliasPy, "redirector-stub");
+            var classicBeforeAlias = ScriptArgs.ResolvePythonInterpreter(emptyPathValue, Path.Combine(root, "Local"), pfDir, winDir);
+            EngineSmokeTests.AssertEq("python定位：经典安装目录优先于 WindowsApps 别名（防商店跳转占位遮蔽）", classicBeforeAlias.FileName, py313Exe);
+
+            RunPythonWorkingResolutionCases(root, pfDir, winDir);
+            RunPythonAsyncBuildCase();
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 忽略清理失败 */ }
+        }
+    }
+
+   /// <summary>
+   /// 运行时可用性解析：WindowsApps 别名可能是商店跳转占位或已关闭别名，必须逐个探测、跳过坏别名；
+   /// 全部不可用时由 ScriptArgs 统一抛出 PythonNotFoundMessage（调用方不再各自判断裸文件名）。
+   /// </summary>
+    private static void RunPythonWorkingResolutionCases(string root, string pfDir, string winDir)
+    {
+        string localOnly = Path.Combine(root, "LocalStoreOnly");
+        string winAppsOnly = Path.Combine(localOnly, "Microsoft", "WindowsApps");
+        string emptyPath = Path.Combine(root, "NoPythonInPath");
+        Directory.CreateDirectory(winAppsOnly);
+
+        string badStub = Path.Combine(winAppsOnly, "python.exe");
+        string goodStub = Path.Combine(winAppsOnly, "python3.exe");
+        File.WriteAllBytes(badStub, Array.Empty<byte>());
+        File.WriteAllBytes(goodStub, Array.Empty<byte>());
+
+        var probed = new List<string>();
+        var picked = ScriptArgs.ResolveWorkingPythonInterpreterAsync(
+            emptyPath, localOnly, pfDir, winDir,
+            probeAsync: (psi, _) =>
+            {
+                probed.Add(psi.FileName);
+                // 模拟 python.exe 是商店跳转占位（返回 false），python3.exe 是真实 Store Python。
+                return Task.FromResult(string.Equals(psi.FileName, goodStub, StringComparison.OrdinalIgnoreCase));
+            },
+            useCache: false).GetAwaiter().GetResult();
+
+        EngineSmokeTests.AssertEq("python可用性：跳过不可用的 python.exe 商店占位", picked.FileName, goodStub);
+        EngineSmokeTests.Assert("python可用性：两个 WindowsApps 候选按顺序都尝试过",
+            probed.Count == 2 && probed[0] == badStub && probed[1] == goodStub, string.Join(" -> ", probed));
+
+        // 真实经典安装候选在前：直接信任文件路径，不额外启动进程探测 Store 别名
+        string classicLocal = Path.Combine(root, "Local");
+        int probeCount = 0;
+        var classicPicked = ScriptArgs.ResolveWorkingPythonInterpreterAsync(
+            emptyPath, classicLocal, pfDir, winDir,
+            probeAsync: (_, _) => { probeCount++; return Task.FromResult(true); },
+            useCache: false).GetAwaiter().GetResult();
+        EngineSmokeTests.Assert("python可用性：存在经典安装目录时直接命中且不触发别名探测",
+            classicPicked.FileName.EndsWith("Python313\\python.exe", StringComparison.OrdinalIgnoreCase) && probeCount == 0,
+            classicPicked.FileName + ", probes=" + probeCount);
+
+        // 残留 py.exe 存在但没有可用 Python 3（py -3 探测失败）：回退到经典安装目录而不是直接启动失败
+        string leftoverPy = Path.Combine(winDir, "py.exe");
+        File.WriteAllText(leftoverPy, "leftover-py-launcher");
+        var afterBadPy = ScriptArgs.ResolveWorkingPythonInterpreterAsync(
+            emptyPath, classicLocal, pfDir, winDir,
+            probeAsync: (psi, _) => Task.FromResult(!string.Equals(psi.FileName, leftoverPy, StringComparison.OrdinalIgnoreCase)),
+            useCache: false).GetAwaiter().GetResult();
+        EngineSmokeTests.Assert("python可用性：py -3 探测失败后回退经典安装目录",
+            afterBadPy.FileName.EndsWith("Python313\\python.exe", StringComparison.OrdinalIgnoreCase), afterBadPy.FileName);
+        File.Delete(leftoverPy);
+
+        // 所有别名均不可用：统一抛 PythonNotFoundMessage
+        bool gotFriendlyError = false;
+        string? unexpected = null;
+        try
+        {
+            ScriptArgs.ResolveWorkingPythonInterpreterAsync(
+                emptyPath, localOnly, pfDir, winDir,
+                probeAsync: (_, _) => Task.FromResult(false), useCache: false).GetAwaiter().GetResult();
+        }
+        catch (InvalidOperationException ex)
+        {
+            gotFriendlyError = ex.Message == ScriptArgs.PythonNotFoundMessage;
+            unexpected = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            unexpected = ex.ToString();
+        }
+        EngineSmokeTests.Assert("python可用性：全部别名不可用时统一抛友好缺失提示", gotFriendlyError, unexpected);
+
+        // 外部取消不应被吞掉并误报成“未安装 Python”
+        bool cancelledPropagated = false;
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        try
+        {
+            ScriptArgs.ResolveWorkingPythonInterpreterAsync(
+                emptyPath, localOnly, pfDir, winDir,
+                probeAsync: (_, token) => Task.FromCanceled<bool>(token), useCache: false, ct: cts.Token)
+                .GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            cancelledPropagated = true;
+        }
+        EngineSmokeTests.Assert("python可用性：取消令牌优先于别名失败结果向上传递", cancelledPropagated);
+
+        // 默认真实进程探测（不注入 probeAsync）：用非 Python 程序冒充 WindowsApps python.exe，
+        // 应因退出码非 0 被默认 ProbePythonAsync 跳过，而不是仅凭 File.Exists 选中。
+        string systemWhoami = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "whoami.exe");
+        if (File.Exists(systemWhoami))
+        {
+            File.Copy(systemWhoami, badStub, overwrite: true);
+            bool defaultProbeRejected = false;
+            try
+            {
+                ScriptArgs.ResolveWorkingPythonInterpreterAsync(
+                    winAppsOnly, localOnly, pfDir, Path.Combine(root, "NoWinPy"),
+                    probeAsync: null, useCache: false).GetAwaiter().GetResult();
+            }
+            catch (InvalidOperationException ex) when (ex.Message == ScriptArgs.PythonNotFoundMessage)
+            {
+                defaultProbeRejected = true;
+            }
+            catch { /* 其他异常视为失败 */ }
+            EngineSmokeTests.Assert("python可用性：默认进程探测会拒绝伪装成 python.exe 的非 Python 程序", defaultProbeRejected);
+        }
+    }
+
+    private static void RunPythonAsyncBuildCase()
+    {
+        try
+        {
+            const string probeScript = "import sys; print('RP_PY_OK', sys.version_info.major)";
+            var psi = ScriptArgs.BuildPythonStartInfoAsync(probeScript).GetAwaiter().GetResult();
+            int dashC = psi.ArgumentList.IndexOf("-c");
+            EngineSmokeTests.Assert("python异步构建：有可用解释器时生成 -c 参数",
+                dashC >= 0 && psi.ArgumentList.Count == dashC + 2 && psi.ArgumentList[dashC + 1] == probeScript, psi.FileName);
+
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            var run = ScriptProcessRunner.RunAsync(psi).GetAwaiter().GetResult();
+            EngineSmokeTests.Assert("python异步构建：构建出的启动信息能真实运行 Python 3 脚本",
+                run.ExitCode == 0 && run.StdOut.Contains("RP_PY_OK 3"), $"exit={run.ExitCode}, out={run.StdOut}, err={run.StdErr}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            EngineSmokeTests.AssertEq("python异步构建：无可用解释器时抛出统一友好错误", ex.Message, ScriptArgs.PythonNotFoundMessage);
         }
     }
 
@@ -160,8 +393,8 @@ internal static class ScriptArgsTests
         const string multiScript = "@echo off\r\nset RP_CMD_TEST=ok\r\necho first\r\necho [%RP_CMD_TEST%]";
         var multiPsi = ScriptArgs.BuildCmdStartInfo(multiScript, out string? batFile);
         EngineSmokeTests.Assert("cmd 多行：生成临时批处理文件", batFile is not null && File.Exists(batFile));
-        EngineSmokeTests.Assert("cmd 多行：临时文件内容完整",
-            batFile is not null && File.ReadAllText(batFile) == ScriptArgs.CmdUtf8Preamble + multiScript);
+        EngineSmokeTests.Assert("cmd 多行：临时文件内容完整（末尾补换行，防 cmd 丢末行）",
+            batFile is not null && File.ReadAllText(batFile) == ScriptArgs.CmdUtf8Preamble + multiScript + "\r\n");
         var multiRes = RunCmd(multiPsi.Arguments);
         EngineSmokeTests.AssertEq("cmd 多行：退出码 0", multiRes.ExitCode, 0);
         EngineSmokeTests.Assert("cmd 多行：后续行确实执行",
@@ -174,6 +407,8 @@ internal static class ScriptArgsTests
    // 多行版改为 UTF-8 无 BOM + 首行 chcp 65001；中文和 Emoji 不能再被 CP936 有损替换为 '?'。
         const string unicodeScript = "@echo off\r\necho 你好 ✅";
         var unicodePsi = ScriptArgs.BuildCmdStartInfo(unicodeScript, out string? unicodeBat);
+        EngineSmokeTests.Assert("cmd 多行：末行无换行时自动补换行（否则 cmd 在 UTF-8 代码页下静默丢弃末行）",
+            unicodeBat is not null && File.ReadAllText(unicodeBat).EndsWith("\r\n", StringComparison.Ordinal));
         ScriptArgs.ConfigureCmdUtf8Output(unicodePsi);
         var unicodeRes = RunCmd(unicodePsi);
         EngineSmokeTests.AssertEq("cmd 多行：Unicode 脚本退出码 0", unicodeRes.ExitCode, 0);

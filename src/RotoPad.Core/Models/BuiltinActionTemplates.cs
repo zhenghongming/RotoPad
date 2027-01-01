@@ -184,9 +184,9 @@ public static class BuiltinActionTemplates
             () => Combo("更新 GitHub Hosts", "builtin:github-hosts",
                 Step("RunCSharp", ("script", GitHubHostsScript)),
                 Step("Toast", ("message", "$$={result}"), ("type", "Info"), ("duration", "3000")))),
-        new(CatAdvanced, "随机密码生成并复制", "Python 3 脚本示例（纯标准库）：生成 20 位强密码写入剪贴板并弹窗显示；需本机已安装 Python 3 且 python.exe 已加入 PATH（安装时勾选 Add python.exe to PATH）", "builtin:key",
+        new(CatAdvanced, "随机密码生成并复制", "Python 3 脚本示例（纯标准库）：生成 20 位强密码写入剪贴板并弹窗显示；需本机已安装 Python 3（自动查找 PATH / py 启动器 / Microsoft Store Python 别名）", "builtin:key",
             () => RunScriptAction("随机密码生成并复制", "python", RandomPasswordScript, "builtin:key")),
-        new(CatAdvanced, "显示本机 IP 地址", "Python 3 脚本示例（纯标准库）：弹窗显示主机名与当前 IPv4（优先默认出口地址）；需本机已安装 Python 3 且 python.exe 已加入 PATH（安装时勾选 Add python.exe to PATH）", "builtin:globe-code",
+        new(CatAdvanced, "显示本机 IP 地址", "Python 3 脚本示例（纯标准库）：弹窗显示主机名与当前 IPv4（优先默认出口地址）；需本机已安装 Python 3（自动查找 PATH / py 启动器 / Microsoft Store Python 别名）", "builtin:globe-code",
             () => RunScriptAction("显示本机 IP 地址", "python", LocalIpScript, "builtin:globe-code")),
 
         // 保持数组非空校验辅助
@@ -241,7 +241,7 @@ public static class BuiltinActionTemplates
         }
         """;
 
-   /// <summary>Python 3 纯标准库：生成 20 位强密码写入剪贴板并弹窗显示（需 python.exe 在 PATH）。</summary>
+   /// <summary>Python 3 纯标准库：生成 20 位强密码写入剪贴板并弹窗显示（自动定位 Python 3 解释器）。</summary>
     private const string RandomPasswordScript = """
         import ctypes, secrets, string, subprocess
         p = ''.join(secrets.choice(string.ascii_letters + string.digits + '!@#$%^&*-_=+') for _ in range(20))

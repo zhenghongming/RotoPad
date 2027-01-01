@@ -18,9 +18,9 @@ public class AppConfig
 
    /// <summary>
    /// 是否启用「单击 Ctrl 激活面板」。按住 Ctrl 期间不再按下其它键、抬起 Ctrl 即
-   /// 切换面板显隐。默认开启；关闭后仅其它触发方式（中键/热键/拖拽）可用。
+   /// 切换面板显隐。默认关闭；关闭后仅其它触发方式（中键/热键/拖拽）可用。
    /// </summary>
-    public bool CtrlActivatePanel { get; set; } = true;
+    public bool CtrlActivatePanel { get; set; } = false;
 
    /// <summary>
    /// 中键呼出动作面板所需的「按住」时长（毫秒）。按下中键后若持续按住超过该时长才呼出面板，

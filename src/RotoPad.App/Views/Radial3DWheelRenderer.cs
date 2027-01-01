@@ -56,6 +56,13 @@ public sealed class Sector3DVisual
     public Panel? HoloPrismHost { get; init; }
     public List<(double U, double V)>? HoloPolyUV { get; init; }
     public Path? SubDot { get; init; }
+
+   // 3D 视觉优化句柄：外层宿主容器（聚焦压暗用 Opacity）、全息叠层图标容器、常态与凹槽顶面几何、键裙阴影
+    public UIElement? HostContainer { get; set; }
+    public UIElement? OverlayContent { get; set; }
+    public Geometry? FullTopGeo { get; init; }
+    public Geometry? RecessedTopGeo { get; init; }
+    public Path? SkirtShadow { get; init; }
 }
 
 /// <summary>一次 3D 主轮盘渲染上下文（弹出窗口与编辑预览共用）。</summary>
@@ -94,6 +101,10 @@ public sealed class Radial3DRenderContext
     public double HoloStageCenterY { get; set; }
     public (RadialRing Ring, int Index)? HoloElevated { get; set; }
     public Dictionary<(RadialRing, int), TranslateTransform> HoloOverlayShifts { get; } = new();
+
+   // 3D 视觉优化开关（与 RadialMenuConfig 同步，弹出与预览一致）
+    public bool CleanEmpty3D { get; init; } = true;
+    public bool FullName3DPill { get; init; } = false;
 }
 
 /// <summary>
@@ -146,10 +157,12 @@ public static class Radial3DWheelRenderer
    /// <summary>创建带底部圆角立体厚边的悬浮铭牌（方向 A/C/B 共用，避免重复叠盖中心 Hub）。</summary>
     public static void AddFloatingNamePill(
         Canvas canvas, double x, double y, string text,
-        Radial3DPalette pal, double cornerRadius, double canvasSize)
+        Radial3DPalette pal, double cornerRadius, double canvasSize,
+        ImageSource? iconSource = null)
     {
         double fontSize = Math.Clamp(11.5 * pal.SizeScale, 10.0, 12.5);
-        double pillW = Math.Max(78 * pal.SizeScale, text.Length * fontSize * 1.15 + 24 * pal.SizeScale);
+        double iconAllowance = iconSource is not null ? fontSize * 1.25 + 6 * pal.SizeScale : 0.0;
+        double pillW = Math.Max(78 * pal.SizeScale, text.Length * fontSize * 1.15 + 24 * pal.SizeScale + iconAllowance);
         double pillH = Math.Clamp(25 * pal.SizeScale, 22, 28);
         double thickH = Math.Clamp(3.2 * pal.SizeScale, 2.5, 4.0);
 
@@ -177,6 +190,61 @@ public static class Radial3DWheelRenderer
             VerticalAlignment = VerticalAlignment.Bottom,
             IsHitTestVisible = false
         };
+        UIElement pillContent;
+        if (iconSource is not null)
+        {
+            var sp = new StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 8, 0),
+                IsHitTestVisible = false
+            };
+            double isz = fontSize * 1.25;
+            sp.Children.Add(new Image
+            {
+                Source = iconSource,
+                Width = isz,
+                Height = isz,
+                Stretch = Stretch.Uniform,
+                Margin = new Thickness(0, 0, 6 * pal.SizeScale, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false
+            });
+            var tbInRow = new TextBlock
+            {
+                Text = text,
+                Foreground = pal.PillText,
+                FontSize = fontSize,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                IsHitTestVisible = false
+            };
+            TextOptions.SetTextFormattingMode(tbInRow, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(tbInRow, TextRenderingMode.Grayscale);
+            sp.Children.Add(tbInRow);
+            pillContent = sp;
+        }
+        else
+        {
+            var tbSolo = new TextBlock
+            {
+                Text = text,
+                Foreground = pal.PillText,
+                FontSize = fontSize,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(8, 0, 8, 0)
+            };
+            TextOptions.SetTextFormattingMode(tbSolo, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(tbSolo, TextRenderingMode.Grayscale);
+            pillContent = tbSolo;
+        }
+
    // 顶面铭牌主体
         var top = new Border
         {
@@ -188,20 +256,8 @@ public static class Radial3DWheelRenderer
             BorderThickness = new Thickness(Math.Max(1.2, 1.4 * pal.SizeScale)),
             VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false,
-            Child = new TextBlock
-            {
-                Text = text,
-                Foreground = pal.PillText,
-                FontSize = fontSize,
-                FontWeight = FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(8, 0, 8, 0)
-            }
+            Child = pillContent
         };
-        TextOptions.SetTextFormattingMode((TextBlock)top.Child, TextFormattingMode.Ideal);
-        TextOptions.SetTextRenderingMode((TextBlock)top.Child, TextRenderingMode.Grayscale);
 
         container.Children.Add(bottom);
         container.Children.Add(top);
@@ -255,7 +311,21 @@ public static class Radial3DWheelRenderer
             IsHitTestVisible = false
         };
 
+   // 底部金属外沿的同心车削细槽（两道），强化 CNC 机械盘材质辨识
+        var machinedGroove = new Path
+        {
+            Data = new GeometryGroup
+            {
+                Children = { FreezeEllipse(cx, cy, R - 2.4 * sc), FreezeEllipse(cx, cy, R - 4.6 * sc) }
+            },
+            Stroke = pal.MachinedSectorWallEdge,
+            StrokeThickness = Math.Max(0.7, 0.85 * sc),
+            Opacity = pal.IsDark ? 0.55 : 0.45,
+            IsHitTestVisible = false
+        };
+
         chassis.Children.Add(disc);
+        chassis.Children.Add(machinedGroove);
         chassis.Children.Add(wallPath);
         chassis.Children.Add(wallGlint);
         chassis.Children.Add(rimGlow);
@@ -286,7 +356,10 @@ public static class Radial3DWheelRenderer
                 var info = slotInfo((r.Ring, i));
                 var shift = new TranslateTransform(0, -r.Elev);
 
+                bool wellEmpty = ctx.CleanEmpty3D && !info.HasAction;
                 var topGeo = RadialSectorGeometry.Create(cx, cy, sa, ea, r.RIn + 1.0 * sc, r.ROut - 1.0 * sc, "Original", 0, r.Cr);
+                // 凹槽顶面下沉至裙边底面附近，贴到底盘表面而非悬空浮起
+                var wellTopGeo = RadialSectorGeometry.Create(cx, cy + r.WallH * 0.85, sa, ea, r.RIn + 1.0 * sc, r.ROut - 1.0 * sc, "Original", 0, r.Cr);
                 var wallGeo = CreateExtrudedSectorGeometry(cx, cy, r.RIn + 1.0 * sc, r.ROut - 1.0 * sc, sa, ea, 0, r.Cr, r.WallH);
 
                 var wallPathS = new Path
@@ -295,29 +368,33 @@ public static class Radial3DWheelRenderer
                     Fill = pal.MachinedSectorWall,
                     Stroke = pal.MachinedSectorWallEdge,
                     StrokeThickness = 0.8,
+                    Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible,
                     IsHitTestVisible = false
                 };
 
-                Brush topFill = info.HasAction
-                    ? (r.Ring == RadialRing.Inner ? pal.MachinedInner : r.Ring == RadialRing.Outer ? pal.MachinedOuter : pal.MachinedThird)
-                    : pal.MachinedEmpty;
+                Brush topFill = wellEmpty
+                    ? pal.MachinedWell
+                    : (info.HasAction
+                        ? (r.Ring == RadialRing.Inner ? pal.MachinedInner : r.Ring == RadialRing.Outer ? pal.MachinedOuter : pal.MachinedThird)
+                        : pal.MachinedEmpty);
 
                 var topPath = new Path
                 {
-                    Data = topGeo,
+                    Data = wellEmpty ? wellTopGeo : topGeo,
                     Fill = topFill,
-                    Stroke = info.HasAction ? pal.MachinedStroke : pal.MachinedStrokeEmpty,
-                    StrokeThickness = Math.Max(1.0, ctx.Theme.StrokeWidth * sc),
+                    Stroke = wellEmpty ? pal.MachinedWellStroke : (info.HasAction ? pal.MachinedStroke : pal.MachinedStrokeEmpty),
+                    StrokeThickness = wellEmpty ? Math.Max(0.8, 0.9 * sc) : Math.Max(1.0, ctx.Theme.StrokeWidth * sc),
                     IsHitTestVisible = false
                 };
 
-   // CNC 45° 斜角高光/暗边内描边
+   // CNC 45° 斜角高光/暗边内描边（空槽凹槽不画斜角高光）
                 var bevelPath = new Path
                 {
                     Data = topGeo,
                     Fill = null,
                     Stroke = pal.MachinedBevel,
                     StrokeThickness = Math.Max(1.0, 1.15 * sc),
+                    Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible,
                     IsHitTestVisible = false
                 };
 
@@ -381,7 +458,10 @@ public static class Radial3DWheelRenderer
                     WallFace = wallPathS,
                     ShiftTransform = ctx.IsPreview ? null : shift,
                     LabelText = FindLabelInContainer(iconAndLabel),
-                    SubDot = subDot
+                    SubDot = subDot,
+                    HostContainer = host,
+                    FullTopGeo = topGeo,
+                    RecessedTopGeo = wellTopGeo
                 };
             }
         }
@@ -519,21 +599,25 @@ public static class Radial3DWheelRenderer
                 double sa = a0 + gapDeg * 0.5, ea = a1 - gapDeg * 0.5;
 
                 var info = slotInfo((r.Ring, i));
+                bool wellEmpty = ctx.CleanEmpty3D && !info.HasAction;
                 var dSkirt = RadialSectorGeometry.Create(cx, cy + 1.2 * sc, sa, ea, r.RIn + 1.2 * sc, r.ROut - 1.2 * sc, "Original", 0, r.Cr);
                 var dCap = RadialSectorGeometry.Create(cx, cy - skirtH * 0.55, sa, ea, r.RIn + 1.2 * sc, r.ROut - 1.2 * sc, "Original", 0, r.Cr);
+   // 未装键的空槽：顶面沉进深色铣槽底，取消键裙与键帽投影，只留浅槽孔轮廓
+                var dWellCap = RadialSectorGeometry.Create(cx, cy + skirtH * 0.85, sa, ea, r.RIn + 1.2 * sc, r.ROut - 1.2 * sc, "Original", 0, r.Cr);
 
                 var slotShadow = new Path
                 {
                     Data = dSkirt,
                     Fill = pal.HardwareSubSlotShadow,
+                    Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible,
                     IsHitTestVisible = false
                 };
                 var topPath = new Path
                 {
-                    Data = dCap,
-                    Fill = r.Ring == RadialRing.Inner ? pal.HardwareKeyInner : pal.HardwareKeyOuter,
-                    Stroke = pal.HardwareBevelHi,
-                    StrokeThickness = Math.Max(1.0, 1.15 * sc),
+                    Data = wellEmpty ? dWellCap : dCap,
+                    Fill = wellEmpty ? pal.HardwareWell : (r.Ring == RadialRing.Inner ? pal.HardwareKeyInner : pal.HardwareKeyOuter),
+                    Stroke = wellEmpty ? pal.HardwareWellStroke : pal.HardwareBevelHi,
+                    StrokeThickness = wellEmpty ? Math.Max(0.9, 1.0 * sc) : Math.Max(1.0, 1.15 * sc),
                     IsHitTestVisible = false
                 };
    // 键帽实体裙边底沿
@@ -543,10 +627,12 @@ public static class Radial3DWheelRenderer
                     Fill = pal.HardwareKeySkirt,
                     Stroke = pal.HardwareBevelLo,
                     StrokeThickness = 0.9,
+                    Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible,
                     IsHitTestVisible = false
                 };
 
    // 物理凹透镜 LED 微灯珠（顺时针外角）
+   // 微灯固定为「收敛常态微灯」：常态暗色低亮待机、仅悬停点亮强调色并发光
                 double ledDeg = a1 - (a1 - a0) * 0.22;
                 double ledRad = ledDeg * Math.PI / 180.0;
                 double lx = cx + Math.Cos(ledRad) * (r.ROut - 7.5 * sc);
@@ -554,18 +640,18 @@ public static class Radial3DWheelRenderer
 
                 var ledHalo = new Ellipse
                 {
-                    Width = Math.Clamp(9.5 * sc, 7.0, 12.0),
-                    Height = Math.Clamp(9.5 * sc, 7.0, 12.0),
+                    Width = Math.Clamp(10.5 * sc, 8.0, 13.0),
+                    Height = Math.Clamp(10.5 * sc, 8.0, 13.0),
                     Fill = pal.HardwareLedOn,
-                    Opacity = 0.34,
-                    Effect = pal.LedGlow,
+                    Opacity = 0.42,
                     Visibility = Visibility.Collapsed,
+                    Effect = pal.LedGlow,
                     IsHitTestVisible = false
                 };
                 Canvas.SetLeft(ledHalo, lx - ledHalo.Width / 2);
                 Canvas.SetTop(ledHalo, ly - ledHalo.Height / 2);
 
-                double dotD = Math.Clamp(4.8 * sc, 3.6, 5.8);
+                double dotD = Math.Clamp(5.4 * sc, 4.0, 6.4);
                 var ledDot = new Ellipse
                 {
                     Width = dotD,
@@ -573,6 +659,8 @@ public static class Radial3DWheelRenderer
                     Fill = pal.HardwareLedOff,
                     Stroke = pal.HardwareBevelLo,
                     StrokeThickness = 0.55,
+                    Opacity = 0.48,
+                    Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible,
                     IsHitTestVisible = false
                 };
                 Canvas.SetLeft(ledDot, lx - dotD / 2);
@@ -612,7 +700,11 @@ public static class Radial3DWheelRenderer
                     LedDot = ledDot,
                     ShiftTransform = shift,
                     LabelText = FindLabelInContainer(iconAndLabel),
-                    SubDot = subDot
+                    SubDot = subDot,
+                    HostContainer = host,
+                    SkirtShadow = slotShadow,
+                    FullTopGeo = dCap,
+                    RecessedTopGeo = dWellCap
                 };
             }
         }
@@ -727,18 +819,18 @@ public static class Radial3DWheelRenderer
         ctx.HoloStageCenterY = ctx.CenterY;
         ctx.Canvas.Children.Add(stage);
 
-   // 1) 桌面投影 + 底部焦散光环 + 15px 厚 3D 透视光学玻璃底盘
+   // 1) 桌面投影 + 底部焦散光环 + 更薄更通透的 3D 透视光学玻璃底盘（降低实心底座存在感）
         var deskLayer = new Canvas { IsHitTestVisible = false };
-        var shadowPoly = RadialHoloGeometry.SampleCircle(R + 8 * sc, 48);
+        var shadowPoly = RadialHoloGeometry.SampleCircle(R + 6 * sc, 48);
         deskLayer.Children.Add(new Path
         {
             Data = BuildProjectedPolygonPath(shadowPoly, cam, -28 * sc),
             Fill = FreezeColor(pal.HoloDeskShadow),
-            RenderTransform = new TranslateTransform(0, 16 * sc),
+            RenderTransform = new TranslateTransform(0, 8 * sc),
             IsHitTestVisible = false
         });
-   // 光学玻璃底盘厚柱（z = -15..0，带背面剔除可见侧壁）与同色系贴合底缘光学微光
-        double baseDepth = Math.Clamp(15.0 * sc, 9.0, 19.0);
+   // 光学玻璃底盘更薄（z = -baseDepth..0，带背面剔除可见侧壁）与同色系贴合底缘光学微光
+        double baseDepth = Math.Clamp(7.0 * sc, 4.5, 10.0);
         deskLayer.Children.Add(new Path
         {
             Data = BuildProjectedPolygonPath(RadialHoloGeometry.SampleCircle(R + 2.5 * sc, 48), cam, -baseDepth),
@@ -801,7 +893,6 @@ public static class Radial3DWheelRenderer
             {
                 Data = FreezeEllipse(hubCenterP.X, hubCenterP.Y, Math.Max(2.6, 3.8 * sc * hubCenterP.Scale)),
                 Fill = pal.IndicatorBrush,
-                Effect = pal.LedGlow,
                 IsHitTestVisible = false
             });
             stage.Children.Add(hubHost);
@@ -824,20 +915,25 @@ public static class Radial3DWheelRenderer
 
                 var polyUV = RadialHoloGeometry.SampleAnnularSector(r.RIn + 1.0 * sc, r.ROut - 1.0 * sc, sa, ea, 4);
                 var info = slotInfo((r.Ring, i));
+                bool wellEmpty = ctx.CleanEmpty3D && !info.HasAction;
                 var centerP = cam.Project(Math.Cos(midRad) * midR, Math.Sin(midRad) * midR, r.BaseZ);
 
-   // 棱柱宿主：悬停沿法线拔高 +16 时仅局部更新侧壁并原位保留 TopFace
+   // 棱柱宿主：悬停沿法线拔高 +16 时仅局部更新侧壁并原位保留 TopFace；空槽浅槽化成低矮扁片
                 var prismHost = new Canvas { IsHitTestVisible = ctx.IsPreview };
-                double zTopLocal = r.BaseZ;
-                double zBotLocal = Math.Max(0.0, r.BaseZ - 6.5 * sc);
+                double zTopLocal = wellEmpty ? Math.Max(1.6 * sc, r.BaseZ * 0.45) : r.BaseZ;
+                double zBotLocal = wellEmpty ? Math.Max(0.2, zTopLocal - 1.2 * sc) : Math.Max(0.0, r.BaseZ - 6.5 * sc);
                 Color topCol = info.HasAction
                     ? (r.Ring == RadialRing.Inner ? pal.HoloSectorTopInner : r.Ring == RadialRing.Outer ? pal.HoloSectorTopOuter : pal.HoloSectorTopThird)
                     : pal.HoloSectorTopEmpty;
+                Color wallLitCol = wellEmpty ? WithAlphaColor(pal.HoloSectorWallLit, 0x5E) : pal.HoloSectorWallLit;
+                Color wallDarkCol = wellEmpty ? WithAlphaColor(pal.HoloSectorWallDark, 0x80) : pal.HoloSectorWallDark;
+                Color strokeCol = wellEmpty ? WithAlphaColor(pal.HoloSectorStroke, (byte)Math.Min((int)pal.HoloSectorStroke.A, 0x28)) : pal.HoloSectorStroke;
 
                 var topPath = DrawHoloSectorPrism(
                     prismHost, polyUV, cam, zBotLocal, zTopLocal,
-                    pal.HoloSectorWallLit, pal.HoloSectorWallDark,
-                    topCol, pal.HoloSectorStroke, Math.Max(0.9, 1.0 * sc), null,
+                    wallLitCol, wallDarkCol,
+                    topCol, strokeCol, wellEmpty ? Math.Max(0.7, 0.85 * sc) : Math.Max(0.9, 1.0 * sc),
+                    wellEmpty ? WithAlphaColor(pal.HoloSectorStroke, (byte)0x20) : null,
                     r.Ring, i, ctx.IsPreview);
 
                 stage.Children.Add(prismHost);
@@ -855,7 +951,8 @@ public static class Radial3DWheelRenderer
                     HasAction = info.HasAction,
                     TopFace = topPath,
                     HoloPrismHost = prismHost,
-                    HoloPolyUV = polyUV
+                    HoloPolyUV = polyUV,
+                    HostContainer = prismHost
                 };
 
    // 正向 2D 锐利图标与文字（绘制在顶层 overlay，不随透视拉扁；预览模式改由 GroupManageWindow 统一挂接可热更新元素）
@@ -873,6 +970,8 @@ public static class Radial3DWheelRenderer
                     {
                         if (ctx.HoloOverlayLayer is null || !capturedInfo.HasAction) return;
                         var slotOverlay = new Canvas { IsHitTestVisible = false };
+                        if (ctx.Sectors.TryGetValue((capturedRing, capturedIndex), out var visRef))
+                            visRef.OverlayContent = slotOverlay;
                         var ovShift = new TranslateTransform(0, 0);
                         slotOverlay.RenderTransform = ovShift;
                         ctx.HoloOverlayShifts[(capturedRing, capturedIndex)] = ovShift;
@@ -1035,18 +1134,28 @@ public static class Radial3DWheelRenderer
         double ux = Math.Cos(midRad), uy = Math.Sin(midRad);
 
         bool isThird = ring == RadialRing.Third;
-        bool showLabel = ctx.ShowLabels && !(ctx.HideLabelIfIcon && info.HasIcon);
         int slotCount = ring == RadialRing.Inner
             ? RadialMenuConfig.InnerCount
             : (ring == RadialRing.Outer ? Math.Max(8, ctx.OuterCount) : Math.Max(8, ctx.ThirdCount));
+        // 开启「盘下立体全名铭牌」时 16/24 密圈省略盘面小字给图标让位；默认关闭时保留外层密圈文字
+        bool denseLabelOmit = ctx.FullName3DPill && slotCount >= 14;
+        bool showLabel = ctx.ShowLabels && !(ctx.HideLabelIfIcon && info.HasIcon) && !denseLabelOmit;
         double spanRad = 2.0 * Math.PI / slotCount;
-        double baseIcon = isThird ? 12.5 : (ring == RadialRing.Inner ? 18.0 : 16.0);
-        double iconSize = Math.Clamp(baseIcon * sc * centerP.Scale, 10.0, 26.0);
+   // 与机械/键帽同步：图标放大约 15%，图标下加柔和暗色承托座
+        double baseIcon = isThird ? 14.2 : (ring == RadialRing.Inner ? 20.5 : 18.5);
+        double iconSize = Math.Clamp(baseIcon * sc * centerP.Scale, 11.0, 28.0);
 
         double offV = ctx.OuterTextLayout
             ? (showLabel ? (isThird ? -5.8 * sc : -8.5 * sc) : 0.0)
             : (showLabel ? (isThird ? -4.5 * sc : -5.8 * sc) : 0.0);
         var ip = cam.Project(ux * (midR + offV), uy * (midR + offV), zTop + 1.0);
+
+        var overlaySeat = new Ellipse
+        {
+            Fill = pal.IconSeat,
+            IsHitTestVisible = false
+        };
+        PlaceCentered(overlay, overlaySeat, ip.X, ip.Y, iconSize * 1.18);
 
         if (iconEl is not null)
         {
@@ -1101,21 +1210,35 @@ public static class Radial3DWheelRenderer
         if (ctx.Style == Radial3DStyle.MachinedDeck)
         {
             bool active = state is Sector3DState.Hovered or Sector3DState.DragOver or Sector3DState.Docked;
+            bool wellEmpty = ctx.CleanEmpty3D && !vis.HasAction && !active;
+            if (wellEmpty && vis.RecessedTopGeo is not null) vis.TopFace.Data = vis.RecessedTopGeo;
+            else if (vis.FullTopGeo is not null) vis.TopFace.Data = vis.FullTopGeo;
             vis.TopFace.Fill = active
                 ? pal.MachinedHover
-                : (vis.HasAction
-                    ? (ring == RadialRing.Inner ? pal.MachinedInner : ring == RadialRing.Outer ? pal.MachinedOuter : pal.MachinedThird)
-                    : pal.MachinedEmpty);
+                : wellEmpty
+                    ? pal.MachinedWell
+                    : (vis.HasAction
+                        ? (ring == RadialRing.Inner ? pal.MachinedInner : ring == RadialRing.Outer ? pal.MachinedOuter : pal.MachinedThird)
+                        : pal.MachinedEmpty);
             vis.TopFace.Stroke = active
                 ? pal.MachinedStrokeHover
-                : (vis.HasAction ? pal.MachinedStroke : pal.MachinedStrokeEmpty);
-            vis.TopFace.StrokeThickness = active ? Math.Max(1.5, 1.9 * sc) : Math.Max(1.0, ctx.Theme.StrokeWidth * sc);
+                : wellEmpty
+                    ? pal.MachinedWellStroke
+                    : (vis.HasAction ? pal.MachinedStroke : pal.MachinedStrokeEmpty);
+            vis.TopFace.StrokeThickness = active
+                ? Math.Max(1.5, 1.9 * sc)
+                : (wellEmpty ? Math.Max(0.8, 0.9 * sc) : Math.Max(1.0, ctx.Theme.StrokeWidth * sc));
             vis.TopFace.Effect = state is Sector3DState.Hovered or Sector3DState.DragOver
                 ? pal.HoverShadow
-                : (ring == RadialRing.Inner ? pal.ElevShadow : null);
+                : (!wellEmpty && ring == RadialRing.Inner ? pal.ElevShadow : null);
 
+            if (vis.WallFace is not null)
+                vis.WallFace.Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible;
             if (vis.BevelFace is not null)
+            {
+                vis.BevelFace.Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible;
                 vis.BevelFace.Stroke = active ? pal.MachinedBevelHover : pal.MachinedBevel;
+            }
             if (vis.SheenFace is not null)
                 vis.SheenFace.Visibility = state is Sector3DState.Hovered or Sector3DState.DragOver ? Visibility.Visible : Visibility.Collapsed;
 
@@ -1136,27 +1259,48 @@ public static class Radial3DWheelRenderer
         else if (ctx.Style == Radial3DStyle.TactileHardware)
         {
             bool pressed = state is Sector3DState.Hovered or Sector3DState.DragOver or Sector3DState.Docked;
-            vis.TopFace.Fill = state == Sector3DState.Docked
-                ? pal.HardwareKeyActive
-                : (pressed
-                    ? pal.HardwareKeyHover
-                    : (ring == RadialRing.Inner ? pal.HardwareKeyInner : pal.HardwareKeyOuter));
-            vis.TopFace.Stroke = pressed ? pal.HardwareLedOn : pal.HardwareBevelHi;
-            vis.TopFace.StrokeThickness = pressed ? Math.Max(1.3, 1.6 * sc) : Math.Max(1.0, 1.15 * sc);
+            bool wellEmpty = ctx.CleanEmpty3D && !vis.HasAction && !pressed;
+            if (wellEmpty && vis.RecessedTopGeo is not null) vis.TopFace.Data = vis.RecessedTopGeo;
+            else if (vis.FullTopGeo is not null) vis.TopFace.Data = vis.FullTopGeo;
+            vis.TopFace.Fill = wellEmpty
+                ? pal.HardwareWell
+                : state == Sector3DState.Docked
+                    ? pal.HardwareKeyActive
+                    : (pressed
+                        ? pal.HardwareKeyHover
+                        : (ring == RadialRing.Inner ? pal.HardwareKeyInner : pal.HardwareKeyOuter));
+            vis.TopFace.Stroke = wellEmpty ? pal.HardwareWellStroke : (pressed ? pal.HardwareLedOn : pal.HardwareBevelHi);
+            vis.TopFace.StrokeThickness = wellEmpty
+                ? Math.Max(0.9, 1.0 * sc)
+                : (pressed ? Math.Max(1.3, 1.6 * sc) : Math.Max(1.0, 1.15 * sc));
+   // 悬停/预压时键帽带抬升阴影，结合下沉位移保留键帽实体感
+            vis.TopFace.Effect = pressed ? pal.HoverShadow : null;
 
-   // 物理 LED 微灯点亮
+            if (vis.WallFace is not null)
+                vis.WallFace.Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible;
+            if (vis.SkirtShadow is not null)
+                vis.SkirtShadow.Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible;
+
+   // 物理 LED 微灯点亮：空槽凹槽无灯珠。微灯固定为「收敛常态微灯」：常态暗色低亮待机，仅悬停时点亮强调色并发光。
             if (vis.LedDot is not null)
+            {
                 vis.LedDot.Fill = pressed ? pal.HardwareLedOn : pal.HardwareLedOff;
+                vis.LedDot.Visibility = wellEmpty ? Visibility.Collapsed : Visibility.Visible;
+                vis.LedDot.Opacity = pressed ? 1.0 : 0.48;
+            }
             if (vis.LedHalo is not null)
-                vis.LedHalo.Visibility = pressed ? Visibility.Visible : Visibility.Collapsed;
+            {
+                vis.LedHalo.Visibility = (!wellEmpty && pressed) ? Visibility.Visible : Visibility.Collapsed;
+                vis.LedHalo.Opacity = 0.42;
+            }
 
             if (vis.LabelText is not null)
                 vis.LabelText.Foreground = pressed ? pal.TextHover : pal.TextNormal;
 
-   // 半程预压下沉手感（+2.4px）
+   // 预压下沉行程略加深（+3.0px）强化按键确认感
             if (vis.ShiftTransform is not null)
             {
-                double targetY = pressed ? 2.4 * sc : 0.0;
+                double targetY = pressed ? 3.0 * sc : 0.0;
                 AnimateShiftY(vis.ShiftTransform, targetY, animate, 80, bouncy: false);
             }
         }
@@ -1164,24 +1308,33 @@ public static class Radial3DWheelRenderer
         {
             bool elevated = state is Sector3DState.Hovered or Sector3DState.DragOver or Sector3DState.Docked;
             if (vis.HoloPrismHost is null || vis.HoloPolyUV is null) return;
+            bool wellEmpty = ctx.CleanEmpty3D && !vis.HasAction && !elevated;
 
-            double zTop = vis.BaseElevationZ + (elevated ? 16.0 * sc : 0.0);
-            double zBot = Math.Max(0.0, vis.BaseElevationZ - (elevated ? 8.0 * sc : 6.0 * sc));
+            double zTop = wellEmpty
+                ? Math.Max(1.6 * sc, vis.BaseElevationZ * 0.45)
+                : (vis.BaseElevationZ + (elevated ? 16.0 * sc : 0.0));
+            double zBot = wellEmpty
+                ? Math.Max(0.2, zTop - 1.2 * sc)
+                : Math.Max(0.0, vis.BaseElevationZ - (elevated ? 8.0 * sc : 6.0 * sc));
 
             Color topColor = elevated
                 ? pal.HoloSectorHoverTop
                 : (vis.HasAction
                     ? (ring == RadialRing.Inner ? pal.HoloSectorTopInner : ring == RadialRing.Outer ? pal.HoloSectorTopOuter : pal.HoloSectorTopThird)
                     : pal.HoloSectorTopEmpty);
-            Color strokeColor = elevated ? pal.HoloSectorHoverStroke : pal.HoloSectorStroke;
-            Color wLit = elevated ? pal.HoloSectorHoverWallLit : pal.HoloSectorWallLit;
-            Color wDark = elevated ? pal.HoloSectorHoverWallDark : pal.HoloSectorWallDark;
+            Color strokeColor = elevated
+                ? pal.HoloSectorHoverStroke
+                : (wellEmpty ? WithAlphaColor(pal.HoloSectorStroke, (byte)Math.Min((int)pal.HoloSectorStroke.A, 0x28)) : pal.HoloSectorStroke);
+            Color wLit = elevated ? pal.HoloSectorHoverWallLit : (wellEmpty ? WithAlphaColor(pal.HoloSectorWallLit, 0x5E) : pal.HoloSectorWallLit);
+            Color wDark = elevated ? pal.HoloSectorHoverWallDark : (wellEmpty ? WithAlphaColor(pal.HoloSectorWallDark, 0x80) : pal.HoloSectorWallDark);
 
             DrawHoloSectorPrism(
                 vis.HoloPrismHost, vis.HoloPolyUV, ctx.HoloCamera,
                 zBot, zTop, wLit, wDark, topColor, strokeColor,
-                elevated ? Math.Max(1.5, 1.8 * sc) : Math.Max(0.9, 1.0 * sc),
-                elevated ? WithAlphaColor(pal.HoloSectorHoverStroke, 0x90) : WithAlphaColor(pal.HoloSectorStroke, 0x40),
+                elevated ? Math.Max(1.5, 1.8 * sc) : (wellEmpty ? Math.Max(0.7, 0.85 * sc) : Math.Max(0.9, 1.0 * sc)),
+                elevated
+                    ? WithAlphaColor(pal.HoloSectorHoverStroke, 0x90)
+                    : (wellEmpty ? WithAlphaColor(pal.HoloSectorStroke, (byte)0x20) : WithAlphaColor(pal.HoloSectorStroke, 0x40)),
                 ring, index, ctx.IsPreview, reuseTopPath: vis.TopFace);
 
             Panel.SetZIndex(vis.HoloPrismHost, elevated ? 15 : 0);
@@ -1257,12 +1410,15 @@ public static class Radial3DWheelRenderer
         double sy = ctx.CenterY + uy * midR;
 
         bool isThird = ring == RadialRing.Third;
-        bool showLabel = ctx.ShowLabels && !(ctx.HideLabelIfIcon && info.HasIcon);
         int slotCount = ring == RadialRing.Inner
             ? RadialMenuConfig.InnerCount
             : (ring == RadialRing.Outer ? Math.Max(8, ctx.OuterCount) : Math.Max(8, ctx.ThirdCount));
+        // 开启「盘下立体全名铭牌」时 16/24 密圈省略盘面小字给图标让位；默认关闭时保留外层密圈文字
+        bool denseLabelOmit = ctx.FullName3DPill && slotCount >= 14;
+        bool showLabel = ctx.ShowLabels && !(ctx.HideLabelIfIcon && info.HasIcon) && !denseLabelOmit;
         double spanRad = 2.0 * Math.PI / slotCount;
-        double iconSize = Math.Clamp((isThird ? 13.5 : (ring == RadialRing.Inner ? 19.0 : 16.5)) * sc, 11.0, 26.0);
+   // 图标较旧版放大约 15%：3D 键面较大，足够识别且与键面比例更协调
+        double iconSize = Math.Clamp((isThird ? 15.2 : (ring == RadialRing.Inner ? 21.5 : 19.0)) * sc, 12.0, 28.0);
         double fontSize = Math.Clamp(ringW * (isThird ? 0.175 : 0.20), 8.5, 10.5);
 
         var container = new Canvas { IsHitTestVisible = false };
@@ -1282,6 +1438,14 @@ public static class Radial3DWheelRenderer
             ix = sx + ux * (-upShift);
             iy = sy + uy * (-upShift);
         }
+
+        // 图标柔和暗色承托座：在放大的图标下形成轻内凹/对比，避免小图标贴在键面上发飘
+        var iconSeat = new Ellipse
+        {
+            Fill = pal.IconSeat,
+            IsHitTestVisible = false
+        };
+        PlaceCentered(container, iconSeat, ix, iy, iconSize * 1.18);
 
         if (iconEl is not null)
         {
@@ -1329,10 +1493,11 @@ public static class Radial3DWheelRenderer
     /// 在含子动作的动作图标右上角加一个小号橙色 +N 角标（仅显示，不参与命中测试）。
     /// 弹出轮盘与 3D 渲染器共用，保证三种 3D 样式和经典 2D 样式的提示一致。
     /// </summary>
-    internal static void AddSubActionBadge(
-        Canvas canvas, double iconCenterX, double iconCenterY, double iconSize, int subCount, double scale)
+    internal static Border? AddSubActionBadge(
+        Canvas canvas, double iconCenterX, double iconCenterY, double iconSize, int subCount, double scale,
+        int zIndex = 60)
     {
-        if (subCount <= 0) return;
+        if (subCount <= 0) return null;
         double h = Math.Clamp(14.0 * scale, 12.0, 16.0);
         var badge = new Border
         {
@@ -1358,8 +1523,9 @@ public static class Radial3DWheelRenderer
         };
         Canvas.SetLeft(badge, iconCenterX + iconSize / 2 - h * 0.375);
         Canvas.SetTop(badge, iconCenterY - iconSize / 2 - h * 0.55);
-        Panel.SetZIndex(badge, 60);
+        Panel.SetZIndex(badge, zIndex);
         canvas.Children.Add(badge);
+        return badge;
     }
 
     internal static void PlaceCentered(Canvas canvas, UIElement el, double cx, double cy, double size)

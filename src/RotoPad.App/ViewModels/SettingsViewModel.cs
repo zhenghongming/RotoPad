@@ -22,12 +22,12 @@ public class SettingsViewModel : ObservableObject
     private double _radialRingSize = 300;
     private int _radialTimeoutMs = 3000;
     private bool _radialOuterRing16;
-    private bool _radialHideLabelIfIcon = true;
+    private bool _radialHideLabelIfIcon = false;
     private bool _radialConstrainToScreen = true;
     private bool _radialAutoMovePointer = true;
     private bool _enableAutoBackup;
     private int _maxBackups = 10;
-    private bool _ctrlActivatePanel = true;
+    private bool _ctrlActivatePanel = false;
     private bool _contextMenuEnabled = false;
     private ContextMenuTriggerType _contextMenuTrigger = ContextMenuTriggerType.Hotkey;
     private string? _contextMenuHotkey = "Ctrl+Alt+M";
@@ -415,14 +415,14 @@ public class SettingsViewModel : ObservableObject
         target.RadialMenuEnabled = RadialMenuEnabled;
         target.RadialMenuHotkey = string.IsNullOrWhiteSpace(RadialMenuHotkey) ? null : RadialMenuHotkey;
         target.Radial.TriggerButton = RadialTriggerButton;
-        target.Radial.RingSize = RadialRingSize;
-        target.Radial.TimeoutMs = RadialTimeoutMs;
+        target.Radial.RingSize = RadialMenuConfig.ClampRingSize(RadialRingSize);
+        target.Radial.TimeoutMs = RadialMenuConfig.ClampTimeoutMs(RadialTimeoutMs);
         target.Radial.OuterRing16 = RadialOuterRing16;
         target.Radial.HideLabelIfIcon = RadialHideLabelIfIcon;
         target.Radial.ConstrainToScreen = RadialConstrainToScreen;
         target.Radial.AutoMovePointer = RadialAutoMovePointer;
         target.EnableAutoBackup = EnableAutoBackup;
-        target.MaxBackups = MaxBackups;
+        target.MaxBackups = System.Math.Max(1, MaxBackups);
         target.CtrlActivatePanel = CtrlActivatePanel;
         target.ContextMenu = new ContextMenuConfig
         {
@@ -432,7 +432,7 @@ public class SettingsViewModel : ObservableObject
         };
         target.LauncherEnabled = LauncherEnabled;
         target.LauncherHotkey = string.IsNullOrWhiteSpace(LauncherHotkey) ? null : LauncherHotkey;
-        target.MiddleButtonHoldMs = MiddleButtonHoldMs;
+        target.MiddleButtonHoldMs = System.Math.Clamp(MiddleButtonHoldMs, 50, 2000);
         target.UiTheme = string.Equals(UiTheme, "light", StringComparison.OrdinalIgnoreCase) ? "light" : "dark";
         target.AutoRuns = AutoRuns.ToList();
         target.EventTriggers = EventTriggers.ToList();

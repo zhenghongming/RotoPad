@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using RotoPad.App.Infrastructure;
 using RotoPad.Core;
@@ -15,6 +17,8 @@ using Rect = System.Windows.Rect;
 // 本工程启用 Windows Forms（UseWindowsForms），SDK 全局导入 System.Windows.Forms / System.Drawing，
 // 导致多个 WPF 类型同名冲突；这里显式别名指向 WPF。
 using Button = System.Windows.Controls.Button;
+using Panel = System.Windows.Controls.Panel;
+using Orientation = System.Windows.Controls.Orientation;
 using Image = System.Windows.Controls.Image;
 using Point = System.Windows.Point;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -108,10 +112,16 @@ public partial class RadialMenuWindow : Window
     private sealed class SubItemVisual
     {
         public ActionBase Action = null!;
-        public Border Badge = null!;
+        public Border? Badge;
+        public System.Windows.Shapes.Path? WedgePath;   // 2D 扇环绽放子菜单的子扇区 Path（与主盘同源几何）
         public double X;
         public double Y;
     }
+
+    private readonly List<UIElement> _mainSubBadges = new();   // 主轮盘 +N 子动作角标（2D 子菜单展开时整体隐藏，防止穿透覆盖）
+    private bool _subWedgeMode;                                // 当前 2D 子菜单是否为同心扇环绽放模式
+    private double _subWIn, _subWOut, _subWTotalSpanDeg, _subWMidAngleDeg;
+    private readonly List<(double R0, double R1, double Rel0, double Rel1)> _subWedgeCells = new();
 
     private readonly List<SubItemVisual> _subItems = new();
     private readonly List<FrameworkElement> _subDecor = new();
@@ -124,6 +134,7 @@ public partial class RadialMenuWindow : Window
    // 3D 立体展示上下文（方向 A 精密阶梯 / 方向 C 实体键帽 / 方向 B 微倾透视全息；Flat 模式下为 null）
     private Radial3DRenderContext? _ctx3D;
     private SubMenu3DContext? _subCtx3D;
+    private UIElement? _active3DNamePill;   // 3D 主盘下方固定的立体全名铭牌（避免与扇区/子项外沿铭牌叠盖）
     private HoloCamera _holoBaseCamera;
     private Matrix _holoParallaxMatrix = Matrix.Identity;
     private double _holoParallaxTargetNx, _holoParallaxTargetNy;
@@ -150,6 +161,67 @@ public partial class RadialMenuWindow : Window
     private Brush _sectorFillEmpty = new SolidColorBrush(WpfColor.FromArgb(0xF5, 0xF5, 0xF5, 0xF5));
     private Brush _sectorHoverFill = new SolidColorBrush(WpfColor.FromArgb(0xEF, 0xE8, 0xE8, 0xEE));
     private SolidColorBrush _sectorHoverStroke = new(WpfColor.FromRgb(0xE5, 0x4B, 0x35));
+
+   // 2D 视觉优化（CleanEmptySlots / UniformIconTile / ShowFullNameHint / WheelAnimationsEnabled）：
+    private Brush _emptyBorderBrush = WpfBrushes.Transparent;   // 空槽弱描边
+    private Brush _themedBadgeTextBrush = WpfBrushes.White;     // 首字母徽章字色（跟 WheelHighlightText 配对 Accent）
+    private Brush _iconTileFillBrush = WpfBrushes.Transparent;  // 图标统一底座淡底
+    private Brush _iconTileBorderBrush = WpfBrushes.Transparent; // 图标统一底座细边
+    private readonly Dictionary<(RadialRing, int), ScaleTransform> _slotIconScales = new();
+   // 每个槽位在 ContentCanvas 上的图标/底座/文字/角标元素：2D 子菜单展开时按槽位整体压暗非父扇区
+    private readonly Dictionary<(RadialRing, int), List<UIElement>> _slotContentElements = new();
+    private Path? _hoverOverlay;   // 2D 悬停高亮覆盖层（不动原扇区 Fill，支持平滑淡入）
+    private Path? _focusScrim;     // 2D 子菜单展开时的压暗遮罩（整盘挖空父扇区，压暗底座/扇区/空槽而不依赖逐格透明度）
+    private Canvas? _sectorHost;   // 2D 空槽扇区容器（凹槽底，不挂抬升投影）
+    private Canvas? _occupiedHost; // 2D 有动作扇区容器（共享一次整体抬升投影，让动作格浮出凹槽底）
+    private DropShadowEffect? _raisedShadow; // 动作薄板抬升投影（浅暗主题自适应透明度）
+    private Canvas? _subHost;      // 2D 子菜单容器（承载子圆盘与弹入动画）
+    private Path? _baseDiscPath;   // 2D 实心底盘（DiscBase 主题）
+
+    // 内部只读属性供离线测试断言（不影响运行时逻辑）
+    internal double VisibleOuterDrawRadius => _drawOuterR;
+    internal double WheelHubRadius => _hubR;
+    internal double WheelCanvasCenterX => _centerX;
+    internal IReadOnlyDictionary<(RadialRing Ring, int Index), Path> SectorPathsView => _sectorPaths;
+    internal Path? HoverOverlayPath => _hoverOverlay;
+    internal Path? FocusScrimForTest => _focusScrim;
+    internal Border HubHintBorder => HubBorder;
+    internal Brush? BaseDiscFillForTest => _baseDiscPath?.Fill;
+    internal int BaseDiscZForTest => _baseDiscPath is null ? -1 : Panel.GetZIndex(_baseDiscPath);
+    internal int EmptyHostZForTest => _sectorHost is null ? -1 : Panel.GetZIndex(_sectorHost);
+    internal int OccupiedHostZForTest => _occupiedHost is null ? -1 : Panel.GetZIndex(_occupiedHost);
+    internal Radial3DRenderContext? Context3DForTest => _ctx3D;
+    internal UIElement? Active3DNamePillForTest => _active3DNamePill;
+    internal SubMenu3DContext? SubContext3DForTest => _subCtx3D;
+    internal int HoveredSubIndexForTest => _hoveredSubIndex;
+    internal int IndicatorLayerZ => Panel.GetZIndex(Indicator);
+    internal int ContentLayerZ => Panel.GetZIndex(ContentCanvas);
+    internal bool IndicatorVisibleNow => Indicator.Visibility == Visibility.Visible;
+    internal bool IsSubMenuOpenForTest => _subMenuOpen;
+    internal Point SubMenuCenterForTest => new(_subCenterX, _subCenterY);
+    internal bool SubWedgeModeForTest => _subWedgeMode;
+    internal (double RIn, double ROut, double SpanDeg, double MidAngleDeg) SubWedgeInfoForTest
+        => (_subWIn, _subWOut, _subWTotalSpanDeg, _subWMidAngleDeg);
+    internal List<Point> SubItemCentersForTest
+    {
+        get
+        {
+            var list = new List<Point>(_subItems.Count);
+            foreach (var it in _subItems) list.Add(new Point(it.X, it.Y));
+            return list;
+        }
+    }
+    internal int VisibleMainSubBadgeCountForTest
+    {
+        get
+        {
+            int n = 0;
+            foreach (var b in _mainSubBadges)
+                if (b.Visibility == Visibility.Visible) n++;
+            return n;
+        }
+    }
+    internal Point GetSlotCenterForTest(RadialRing ring, int index) => GetSlotCenter(ring, index);
 
    // ★ 扩展圈默认通用操作名（与 GroupManageWindow._extensionDefaults 保持一致）
    //   0=上:切换窗口  1=右上:显示面板  2=右:前进  3=右下:关闭文档
@@ -244,12 +316,72 @@ public partial class RadialMenuWindow : Window
    // 常驻离屏后从 Alt-Tab / 任务栏彻底隐藏，避免被当作可切换窗口
                 int ex = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE);
                 NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE, ex | NativeMethods.WS_EX_TOOLWINDOW);
+
+                // 允许透明大窗口突破系统默认最大尺寸限制（否则大轮盘会被窗口底边裁掉，见 WndProc 注释）
+                System.Windows.Interop.HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+
+                // 首次 Show 时系统会在 hook 安装前就按默认上限把窗口高度截短（如 1220）；
+                // hook 装好后等布局完成再套用一次完整画布尺寸，让大轮盘窗口真正展开到 1.72×RingSize。
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_canvasSize <= 0 || !IsLoaded) return;
+                    double target = _canvasSize;
+                    if (Math.Abs(Width - target) > 0.5) Width = target;
+                    if (Math.Abs(Height - target) > 0.5) Height = target;
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
             }
         }
         catch
         {
    // 样式设置失败不影响功能
         }
+    }
+
+    private const int WM_GETMINMAXINFO = 0x0024;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MINMAXINFO
+    {
+        public NativePoint ptReserved;
+        public NativePoint ptMaxSize;
+        public NativePoint ptMaxPosition;
+        public NativePoint ptMinTrackSize;
+        public NativePoint ptMaxTrackSize;
+    }
+
+   /// <summary>
+   /// 放行超过系统默认上限的透明大窗口。
+   /// Windows 默认把顶层窗口最大尺寸限制在「虚拟屏幕尺寸 + 边框」（本机约 1220 DIP），
+   /// 而轮盘画布 = 1.72 × RingSize（RingSize=1200 时约 2064 DIP）。窗口高度被截短后，
+   /// 轮盘仍按完整画布居中绘制，下半部分就被窗口底边裁掉（主屏 928 侥幸完整、副屏 1037 明显截断）。
+   /// </summary>
+    private static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_GETMINMAXINFO && lParam != IntPtr.Zero)
+        {
+            try
+            {
+                var mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+                const int maxTrackPx = 12000; // 物理像素，足够容纳 1200 DIP 画布在高缩放下的尺寸
+                if (mmi.ptMaxTrackSize.X < maxTrackPx) mmi.ptMaxTrackSize.X = maxTrackPx;
+                if (mmi.ptMaxTrackSize.Y < maxTrackPx) mmi.ptMaxTrackSize.Y = maxTrackPx;
+                Marshal.StructureToPtr(mmi, lParam, false);
+                handled = true;
+            }
+            catch
+            {
+                // 结构体读取失败时交给默认处理，不影响轮盘功能
+            }
+        }
+
+        return IntPtr.Zero;
     }
 
    /// <summary>把窗口挪到所有显示器左侧/上方之外的离屏区域（DIP 坐标）。</summary>
@@ -291,9 +423,23 @@ public partial class RadialMenuWindow : Window
 
    // 先移出可见区域，再清空画布：同一 UI 批次内不产生中间渲染，旧画面不会闪现
         ParkOffscreen();
+   // 清掉内容层可能残留的透明度动画并复位为 1.0（避免离屏待机时残留动画时钟影响下次呼出首帧）
+        RingCanvas.BeginAnimation(OpacityProperty, null);
+        ContentCanvas.BeginAnimation(OpacityProperty, null);
+        RingCanvas.Opacity = 1.0;
+        ContentCanvas.Opacity = 1.0;
         RingCanvas.Children.Clear();
+        _active3DNamePill = null;
+        ContentCanvas.Children.Clear();
+        _hoverOverlay = null;
+        _focusScrim = null;
+        _sectorHost = null;
+        _subHost = null;
+        _slotIconScales.Clear();
+        _slotContentElements.Clear();
         _slotMap.Clear();
         _sectorPaths.Clear();
+        _mainSubBadges.Clear();
         _labelTexts.Clear();
         _highlightedSector = null;
         _isOverExtension = false;
@@ -318,14 +464,21 @@ public partial class RadialMenuWindow : Window
 
     private static double Clamp(double v, double min, double max) => v < min ? min : (v > max ? max : v);
 
-   /// <summary>填充轮盘数据并布局。每次呼出前调用。</summary>
-    public void SetRings(IEnumerable<RadialSlotData> slots, RadialMenuConfig cfg, bool showLabels, bool gestureControlled)
+   /// <summary>
+   /// 填充轮盘数据并布局。每次呼出前调用。
+   /// <paramref name="maxRingSize"/> 为当前触发点所在屏幕可容纳的最大逻辑尺寸（DIP，由调用方按屏幕工作区与 DPI 算出）；
+   /// 配置值先钳制到 [300, 1200]，再与屏幕上限取小，避免大尺寸/小屏/高缩放下轮盘被屏幕边缘截断。
+   /// </summary>
+    public void SetRings(
+        IEnumerable<RadialSlotData> slots, RadialMenuConfig cfg, bool showLabels, bool gestureControlled,
+        double maxRingSize = RadialMenuConfig.MaxRingSize)
     {
         _cfg = cfg;
         _showLabels = showLabels;
         _hideLabelIfIcon = cfg.HideLabelIfIcon;
         IsGestureMode = gestureControlled;
-        _ringSize = Math.Max(300, cfg.RingSize);   // ★ 最小 300
+        double screenMax = Math.Clamp(maxRingSize, RadialMenuConfig.MinRingSize, RadialMenuConfig.MaxRingSize);
+        _ringSize = Math.Min(RadialMenuConfig.ClampRingSize(cfg.RingSize), screenMax);   // ★ 300–1200，且不超过屏幕可容纳尺寸
 
    // 窗口四周留出子动作展开的空白（父动作在轮盘边缘时子项与外侧文字仍完整显示）。
    // 轮盘本体仍以 _ringSize 为直径，Canvas/Overlay 同尺寸并把轮盘画在正中心。
@@ -341,8 +494,18 @@ public partial class RadialMenuWindow : Window
         CloseSubMenu();
         ResetHoloParallax();
         RingCanvas.Children.Clear();
+        ContentCanvas.Children.Clear();
+        _active3DNamePill = null;
+        ContentCanvas.Opacity = 1.0;
+        _hoverOverlay = null;
+        _focusScrim = null;
+        _sectorHost = null;
+        _subHost = null;
+        _slotIconScales.Clear();
+        _slotContentElements.Clear();
         _slotMap.Clear();
         _sectorPaths.Clear();
+        _mainSubBadges.Clear();
         _highlightedSector = null;
         _isOverExtension = false;
         ClearHighlight();
@@ -371,6 +534,17 @@ public partial class RadialMenuWindow : Window
         _themedLabelBrush = RadialWheelDecorations.HexBrush(_theme.WheelText);
         _themedLabelHoverBrush = RadialWheelDecorations.HexBrush(_theme.WheelHighlightText);
         _themedBadgeBrush = RadialWheelDecorations.HexBrush(_theme.Accent);
+   // 首字母徽章字色与 Accent 底色配对（修复 Aurora 浅绿 Accent 配白字对比度不足）：
+        _themedBadgeTextBrush = RadialWheelDecorations.HexBrush(_theme.WheelHighlightText);
+   // 空槽弱描边 + 统一图标底座（以 WheelText 亮度自适应深浅主题：深主题呈淡玻璃底、浅主题呈淡灰底）
+        _emptyBorderBrush = RadialWheelDecorations.HexBrush(_theme.WheelBorder, 0.16);
+        var labelColor = RadialWheelDecorations.HexColor(_theme.WheelText);
+        var tileFill = new SolidColorBrush(WpfColor.FromArgb(20, labelColor.R, labelColor.G, labelColor.B));
+        tileFill.Freeze();
+        _iconTileFillBrush = tileFill;
+        var tileBorder = new SolidColorBrush(WpfColor.FromArgb(52, labelColor.R, labelColor.G, labelColor.B));
+        tileBorder.Freeze();
+        _iconTileBorderBrush = tileBorder;
         var black = WpfColor.FromRgb(0, 0, 0);
         var accentColor = _sectorHoverStroke.Color;
         _sectorShadow = RadialWheelDecorations.CreateShadow(black, _theme.ShadowBlur, _theme.ShadowDepth, _theme.ShadowOpacity);
@@ -417,24 +591,59 @@ public partial class RadialMenuWindow : Window
         foreach (var s in slots)
             _slotMap[(s.Ring, s.Index)] = s;
 
-   // 扇区填充（整盘径向渐变以本次最大绘制半径为半径，多扇区拼合后是连续圆盘）
-        _sectorFill = RadialWheelPaint.CreateSectorFill(_theme, cx, cy, _drawOuterR, wheelAlpha);
-        _sectorFillEmpty = RadialWheelPaint.CreateSectorFill(_theme, cx, cy, _drawOuterR, wheelAlpha * 0.55);
-        _sectorHoverFill = RadialWheelPaint.CreateHoverFill(_theme, cx, cy, _drawOuterR, wheelAlpha);
+        ContentCanvas.Width = _canvasSize;
+        ContentCanvas.Height = _canvasSize;
+        bool cleanEmpty = cfg.CleanEmptySlots;
+        _baseDiscPath = null;
 
-   // 辉光主题：先铺一整块实心圆盘
+   // 扇区填充：开启空槽退底时，DiscBase 主题用「凹槽暗色填充」（压暗约 48% 的不透明扇形色）直接盖在正常亮度底盘上，
+   // 让空槽成为真正的深色凹坑、动作格保持亮板浮出；关闭时完全恢复旧版 0.55 透明空槽填充。
+        _sectorFill = RadialWheelPaint.CreateSectorFill(_theme, cx, cy, _drawOuterR, wheelAlpha);
+        _sectorFillEmpty = cleanEmpty
+            ? (_theme.DiscBase
+                ? RadialWheelPaint.CreateRecessedDiscFill(_theme, cx, cy, _drawOuterR, wheelAlpha)
+                : RadialWheelPaint.CreateSectorFill(_theme, cx, cy, _drawOuterR, wheelAlpha * 0.22))
+            : RadialWheelPaint.CreateSectorFill(_theme, cx, cy, _drawOuterR, wheelAlpha * 0.55);
+        _sectorHoverFill = RadialWheelPaint.CreateHoverFill(_theme, cx, cy, _drawOuterR, wheelAlpha);
+        _raisedShadow = RadialWheelDecorations.CreateShadow(black, Math.Max(10, _theme.ShadowBlur * 0.8), 2.5,
+            _theme.IsDark ? 0.42 : 0.18);
+
+        _sectorHost = new Canvas
+        {
+            Width = _canvasSize,
+            Height = _canvasSize,
+            IsHitTestVisible = false
+        };
+        Panel.SetZIndex(_sectorHost, 1);
+        RingCanvas.Children.Add(_sectorHost);
+
+   // 有动作扇区容器（仅 cleanEmpty 模式使用）：一组共享一次抬升投影，动作薄板浮出凹槽托盘，避免逐格灰晕叠加
+        _occupiedHost = new Canvas
+        {
+            Width = _canvasSize,
+            Height = _canvasSize,
+            IsHitTestVisible = false,
+            Effect = cleanEmpty ? _raisedShadow : null
+        };
+        Panel.SetZIndex(_occupiedHost, 2);
+        RingCanvas.Children.Add(_occupiedHost);
+
+   // 实心圆盘保持主题正常亮度（两种模式一致）；空槽靠上方凹坑填充退底、动作格带抬升投影浮出。
+   // ★ ZIndex=-1 必须在 _sectorHost(1) 与 _occupiedHost(2) 之下（装饰 Z=0 在其上），否则底盘会盖住扇区层！
         if (_theme.DiscBase)
         {
-            RingCanvas.Children.Add(new System.Windows.Shapes.Path
+            _baseDiscPath = new System.Windows.Shapes.Path
             {
                 Fill = _sectorFill,
                 Data = new System.Windows.Media.EllipseGeometry(new System.Windows.Point(cx, cy), _drawOuterR, _drawOuterR),
                 IsHitTestVisible = false,
                 Effect = _sectorShadow
-            });
+            };
+            Panel.SetZIndex(_baseDiscPath, -1);
+            RingCanvas.Children.Add(_baseDiscPath);
         }
 
-   // Hub 圆
+   // Hub 圆（Z=4 在扇区层之上；_hoverOverlay Z=6）
         var hub = new System.Windows.Shapes.Path
         {
             Fill = _sectorFill,
@@ -444,6 +653,7 @@ public partial class RadialMenuWindow : Window
             IsHitTestVisible = false,
             Effect = _hubGlow ?? _sectorShadow
         };
+        Panel.SetZIndex(hub, 3);
         RingCanvas.Children.Add(hub);
 
    // 构建扇形（经典 2D 模式；3D 模式已在上方提前构建并返回）
@@ -453,8 +663,32 @@ public partial class RadialMenuWindow : Window
             BuildSectorRing(RadialRing.Third, cfg.EffectiveThirdCount, _outerOuterR, _thirdOuterR, cx, cy);
    // ★ 扩展圈保持原设计：运行时不可见（不绘制扇形），固定 8 方向，仅外侧做命中
 
-    // 圆角扇形自带描边即分隔线，额外叠加主题外圈装饰
+    // 主题外圈装饰
         RadialWheelDecorations.Render(RingCanvas, cx, cy, _drawOuterR, _theme, _ringSize / 420.0);
+
+   // 悬停高亮覆盖层：置于扇区上层（RingCanvas 内 Z=4，窗口级指示线与 ContentCanvas 内容层在其上）
+        _hoverOverlay = new Path
+        {
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+            Opacity = 1.0
+        };
+        Panel.SetZIndex(_hoverOverlay, 6);
+        RingCanvas.Children.Add(_hoverOverlay);
+    }
+
+   /// <summary>
+   /// 呼出收尾（在窗口已移动到目标位置并布局后调用）。
+   /// ★ 2D 呼出不做透明度淡入：实测 75ms 的快速淡入在真实渲染下首帧就跳到约 60%~80% 不透明度、
+   ///   2~4 帧（约 40ms）内即到 100%，肉眼呈现为「闪一下」；改为直接以全不透明显示。
+   ///   过渡动效（悬停高亮淡入、图标微放大、子菜单弹入）不受影响；3D 同样直接显示。
+   /// </summary>
+    public void PlayOpenAnimation()
+    {
+        RingCanvas.BeginAnimation(OpacityProperty, null);
+        ContentCanvas.BeginAnimation(OpacityProperty, null);
+        RingCanvas.Opacity = 1.0;
+        ContentCanvas.Opacity = 1.0;
     }
 
    /// <summary>
@@ -496,6 +730,8 @@ public partial class RadialMenuWindow : Window
             HideLabelIfIcon = _hideLabelIfIcon,
             OuterTextLayout = cfg.OuterTextLayout,
             CanvasSize = _canvasSize,
+            CleanEmpty3D = cfg.CleanEmpty3D,
+            FullName3DPill = cfg.FullName3DPill,
             Sectors = new Dictionary<(RadialRing, int), Sector3DVisual>(),
             HoloCamera = holoCam,
             InnerOuterR = _innerOuterR,
@@ -599,6 +835,10 @@ public partial class RadialMenuWindow : Window
         double gap = _theme.SectorGap * sizeScale;
         double cornerR = _theme.CornerRadius * sizeScale;
 
+        bool cleanEmpty = _cfg.CleanEmptySlots;
+        Canvas host = _sectorHost ?? RingCanvas;
+        double emptyStrokeW = Math.Max(0.5, _themedStrokeW * 0.65);
+
         for (int i = 0; i < count; i++)
         {
    // ★ 偏移半格：12点钟方向为扇区中心（非边界线）
@@ -607,7 +847,6 @@ public partial class RadialMenuWindow : Window
             double startRad = startDeg * Math.PI / 180.0;
             double endRad = endDeg * Math.PI / 180.0;
 
-   // ★ 圆角环形扇区（描边即分隔线，自带投影）
             var sectorPath = new Path
             {
                 Data = RadialSectorGeometry.Create(cx, cy, startDeg, endDeg, innerR, outerR, "Original", gap, cornerR)
@@ -615,12 +854,24 @@ public partial class RadialMenuWindow : Window
 
             bool hasAction = _slotMap.TryGetValue((ring, i), out var slot) && slot.Action is not null;
             sectorPath.Fill = hasAction ? _sectorFill : _sectorFillEmpty;
-            sectorPath.Stroke = _themedBorderBrush;
-            sectorPath.StrokeThickness = _themedStrokeW;
-            sectorPath.Effect = _sectorShadow;
+            Canvas targetHost = host;
+            if (cleanEmpty)
+            {
+   // 空槽：留在底层凹槽容器（弱描边、无投影）；有动作：放进抬升容器，共享整体抬升投影浮出槽底
+                sectorPath.Stroke = hasAction ? _themedBorderBrush : _emptyBorderBrush;
+                sectorPath.StrokeThickness = hasAction ? _themedStrokeW : emptyStrokeW;
+                sectorPath.Effect = null;
+                if (hasAction && _occupiedHost is not null) targetHost = _occupiedHost;
+            }
+            else
+            {
+                sectorPath.Stroke = _themedBorderBrush;
+                sectorPath.StrokeThickness = _themedStrokeW;
+                sectorPath.Effect = _sectorShadow;
+            }
             sectorPath.Tag = (ring, i);
    // Path 不绑定鼠标事件——由 Overlay 统一处理
-            RingCanvas.Children.Add(sectorPath);
+            targetHost.Children.Add(sectorPath);
             _sectorPaths[(ring, i)] = sectorPath;
 
             if (hasAction)
@@ -732,32 +983,7 @@ public partial class RadialMenuWindow : Window
         UpdateHoloParallaxTarget(pos);
 
    // 子菜单打开时优先处理子项命中；未命中子项且仍处于子菜单区域/父扇区内保持展开
-        if (_subMenuOpen)
-        {
-            int subHit = HitSubItem(pos);
-            if (subHit >= 0)
-            {
-                SetSubHover(subHit);
-                DrawSubIndicatorLine();
-                return;
-            }
-
-            SetSubHover(-1);
-            if (Distance(pos, _subCenterX, _subCenterY) <= _subOuterR)
-            {
-                DrawSubIndicatorLine();
-                return;
-            }
-
-            if (TryHitMainSlot(pos, out var pr, out var pi, out _) &&
-                _subParent is { } parent && pr == parent.Ring && pi == parent.Index)
-            {
-                DrawSubIndicatorLine();
-                return;
-            }
-
-            CloseSubMenu();
-        }
+        if (_subMenuOpen && HandleOpenSubMenuPointer(pos)) return;
 
         if (!TryHitMainSlot(pos, out var ring, out var idx, out var dist))
         {
@@ -808,9 +1034,11 @@ public partial class RadialMenuWindow : Window
    // 子菜单打开：点击高亮子项触发其动作；点在父动作项中心则触发父动作本身；其余空白不误触
         if (_subMenuOpen)
         {
-            if (_hoveredSubIndex >= 0 && _hoveredSubIndex < _subItems.Count)
+   // 网格面板模式鼠标点击按实际点击位置命中子项（穿过缝隙保留的高亮不应在点空白时误触发）；手势/旧模式沿用高亮项
+            int clickedSub = _subWedgeMode ? HitSubItem(pos) : _hoveredSubIndex;
+            if (clickedSub >= 0 && clickedSub < _subItems.Count)
             {
-                FireSubAction(_subItems[_hoveredSubIndex].Action);
+                FireSubAction(_subItems[clickedSub].Action);
             }
             else if (_subParentSlot?.Action is ActionBase parentAction &&
                      Distance(pos, _subCenterX, _subCenterY) <= _subItemSize * 0.55)
@@ -852,50 +1080,20 @@ public partial class RadialMenuWindow : Window
         }
 
         double iconSize = Math.Max(20, _ringSize * 0.05);   // 图标稍小一点
-        var iconSource = ActionIconConverter.ConvertStatic(action);
-        bool hasIcon = iconSource is not null;
-
-        if (hasIcon)
-        {
-            var img = new Image
-            {
-                Source = iconSource,
-                Width = iconSize,
-                Height = iconSize,
-                Stretch = Stretch.Uniform,
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(img, center.X - iconSize / 2);
-            Canvas.SetTop(img, center.Y - iconSize / 2);
-            RingCanvas.Children.Add(img);
-        }
-        else
-        {
-            var badge = new Border
-            {
-                Background = _themedBadgeBrush,
-                CornerRadius = new CornerRadius(iconSize / 2),
-                Width = iconSize,
-                Height = iconSize,
-                IsHitTestVisible = false
-            };
-            badge.Child = new TextBlock
-            {
-                Text = FirstCharConverter.GetFirstChar(action.Name),
-                Foreground = WpfBrushes.White,
-                FontSize = Math.Max(10, iconSize * 0.5),
-                FontWeight = FontWeights.Bold,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(badge, center.X - iconSize / 2);
-            Canvas.SetTop(badge, center.Y - iconSize / 2);
-            RingCanvas.Children.Add(badge);
-        }
+        bool hasIcon = ActionIconConverter.ConvertStatic(action) is not null;
+        var iconVisual = AddSlotIconElement(action, center, iconSize, hasIcon, out var iconScale, out double iconSpan);
+        _slotIconScales[(ring, index)] = iconScale;
+        TrackSlotContent(ring, index, iconVisual);
 
         if (slot.SubActions is { Count: > 0 } subs)
-            Radial3DWheelRenderer.AddSubActionBadge(RingCanvas, center.X, center.Y, iconSize, subs.Count, _ringSize / 420.0);
+        {
+            var badge = Radial3DWheelRenderer.AddSubActionBadge(ContentCanvas, center.X, center.Y, iconSpan, subs.Count, _ringSize / 420.0, zIndex: 1);
+            if (badge is not null)
+            {
+                _mainSubBadges.Add(badge);
+                TrackSlotContent(ring, index, badge);
+            }
+        }
 
         if (showLabel)
         {
@@ -926,17 +1124,103 @@ public partial class RadialMenuWindow : Window
             label.MaxWidth = availW;
             double labelW = label.DesiredSize.Width;
             Canvas.SetLeft(label, center.X - labelW / 2);
-            Canvas.SetTop(label, center.Y + iconSize / 2 + 2);
-            RingCanvas.Children.Add(label);
-
-   // ★ 登记标签引用，悬停时切换为主题悬停文字色
-            if (!_labelTexts.TryGetValue((ring, index), out var list))
-            {
-                list = new List<TextBlock>();
-                _labelTexts[(ring, index)] = list;
-            }
-            list.Add(label);
+            Canvas.SetTop(label, center.Y + iconSpan / 2 + 3);
+            AddSlotLabel(ring, index, label);
         }
+    }
+
+   /// <summary>
+   /// 创建并挂载槽位图标（有图标时按 UniformIconTile 加统一圆角底座）或无图标首字母徽章；
+   /// 统一放入 ContentCanvas（窗口 Z=6，位于扇区与中心指示线之上），并挂好中心缩放变换供悬停微放大。
+   /// </summary>
+    private FrameworkElement AddSlotIconElement(
+        ActionBase action, Point iconCenter, double iconSize, bool hasIcon,
+        out ScaleTransform scale, out double hostSpan)
+    {
+        FrameworkElement visual;
+        double hostSize = iconSize;
+        if (hasIcon)
+        {
+            bool useTile = _cfg?.UniformIconTile == true;
+            double pad = useTile ? Math.Max(3.0, iconSize * 0.16) : 0.0;
+            hostSize = iconSize + pad * 2.0;
+            hostSpan = hostSize;
+            var host = new Grid { Width = hostSize, Height = hostSize, IsHitTestVisible = false };
+            if (useTile)
+            {
+                host.Children.Add(new Border
+                {
+                    Width = hostSize,
+                    Height = hostSize,
+                    CornerRadius = new CornerRadius(hostSize * 0.28),
+                    Background = _iconTileFillBrush,
+                    BorderBrush = _iconTileBorderBrush,
+                    BorderThickness = new Thickness(0.8),
+                    IsHitTestVisible = false
+                });
+            }
+            host.Children.Add(new Image
+            {
+                Source = ActionIconConverter.ConvertStatic(action),
+                Width = iconSize,
+                Height = iconSize,
+                Stretch = Stretch.Uniform,
+                IsHitTestVisible = false
+            });
+            visual = host;
+        }
+        else
+        {
+            hostSpan = hostSize;
+            visual = new Border
+            {
+                Background = _themedBadgeBrush,
+                CornerRadius = new CornerRadius(iconSize / 2),
+                Width = iconSize,
+                Height = iconSize,
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = FirstCharConverter.GetFirstChar(action.Name),
+                    Foreground = _themedBadgeTextBrush,
+                    FontSize = Math.Max(10, iconSize * 0.5),
+                    FontWeight = FontWeights.Bold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false
+                }
+            };
+        }
+
+        Canvas.SetLeft(visual, iconCenter.X - hostSize / 2);
+        Canvas.SetTop(visual, iconCenter.Y - hostSize / 2);
+        scale = new ScaleTransform(1.0, 1.0);
+        visual.RenderTransformOrigin = new Point(0.5, 0.5);
+        visual.RenderTransform = scale;
+        ContentCanvas.Children.Add(visual);
+        return visual;
+    }
+
+    private void AddSlotLabel(RadialRing ring, int index, TextBlock label)
+    {
+        ContentCanvas.Children.Add(label);
+        TrackSlotContent(ring, index, label);
+        if (!_labelTexts.TryGetValue((ring, index), out var list))
+        {
+            list = new List<TextBlock>();
+            _labelTexts[(ring, index)] = list;
+        }
+        list.Add(label);
+    }
+
+    private void TrackSlotContent(RadialRing ring, int index, UIElement element)
+    {
+        if (!_slotContentElements.TryGetValue((ring, index), out var list))
+        {
+            list = new List<UIElement>();
+            _slotContentElements[(ring, index)] = list;
+        }
+        list.Add(element);
     }
 
    /// <summary>
@@ -995,58 +1279,43 @@ public partial class RadialMenuWindow : Window
             textLine = fontSize * 1.45;
         }
 
-        double stackH = showLabel ? iconSize + 2 + textLine : iconSize;
-        var iconCenter = new Point(
-            center.X + ux * (-stackH / 2 + iconSize / 2),
-            center.Y + uy * (-stackH / 2 + iconSize / 2));
+   // 开启盘缘外全名铭牌后，16/24 格密圈不再画 8.5px 旋转截断小字，交给铭牌显示全名
+        if (showLabel && (_cfg?.ShowFullNameHint ?? false) && slotCount >= 16)
+        {
+            showLabel = false;
+            label = null;
+            textLine = 0;
+        }
 
-        if (hasIcon)
-        {
-            var img = new Image
-            {
-                Source = iconSource,
-                Width = iconSize,
-                Height = iconSize,
-                Stretch = Stretch.Uniform,
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(img, iconCenter.X - iconSize / 2);
-            Canvas.SetTop(img, iconCenter.Y - iconSize / 2);
-            RingCanvas.Children.Add(img);
-        }
-        else
-        {
-            var badge = new Border
-            {
-                Background = _themedBadgeBrush,
-                CornerRadius = new CornerRadius(iconSize / 2),
-                Width = iconSize,
-                Height = iconSize,
-                IsHitTestVisible = false
-            };
-            badge.Child = new TextBlock
-            {
-                Text = FirstCharConverter.GetFirstChar(action.Name),
-                Foreground = WpfBrushes.White,
-                FontSize = Math.Max(10, iconSize * 0.5),
-                FontWeight = FontWeights.Bold,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(badge, iconCenter.X - iconSize / 2);
-            Canvas.SetTop(badge, iconCenter.Y - iconSize / 2);
-            RingCanvas.Children.Add(badge);
-        }
+        double iconGap = hasIcon && (_cfg?.UniformIconTile ?? false) ? 4.0 : 2.0;
+   // 图标底座占位 span 预先按 iconSize 计算（与 AddSlotIconElement 的 hostSpan 公式一致）
+        double iconSpan = hasIcon && (_cfg?.UniformIconTile ?? false)
+            ? iconSize + 2.0 * Math.Max(3.0, iconSize * 0.16)
+            : iconSize;
+        double stackH = showLabel ? iconSpan + iconGap + textLine : iconSpan;
+        var iconCenter = new Point(
+            center.X + ux * (-stackH / 2 + iconSpan / 2),
+            center.Y + uy * (-stackH / 2 + iconSpan / 2));
+
+        var iconVisual = AddSlotIconElement(action, iconCenter, iconSize, hasIcon, out var iconScale, out double hostSpan);
+        _slotIconScales[(ring, index)] = iconScale;
+        TrackSlotContent(ring, index, iconVisual);
 
         if (subCount > 0)
-            Radial3DWheelRenderer.AddSubActionBadge(RingCanvas, iconCenter.X, iconCenter.Y, iconSize, subCount, _ringSize / 420.0);
+        {
+            var badge = Radial3DWheelRenderer.AddSubActionBadge(ContentCanvas, iconCenter.X, iconCenter.Y, hostSpan, subCount, _ringSize / 420.0, zIndex: 1);
+            if (badge is not null)
+            {
+                _mainSubBadges.Add(badge);
+                TrackSlotContent(ring, index, badge);
+            }
+        }
 
         if (label is null) return;
 
         var labelCenter = new Point(
-            center.X + ux * (-stackH / 2 + iconSize + 2 + textLine / 2),
-            center.Y + uy * (-stackH / 2 + iconSize + 2 + textLine / 2));
+            center.X + ux * (-stackH / 2 + iconSpan + iconGap + textLine / 2),
+            center.Y + uy * (-stackH / 2 + iconSpan + iconGap + textLine / 2));
 
    // 切线方向旋转，并在底部扇区翻转 180° 保持文字正向可读
         double rotateDeg = midDeg + 90.0;
@@ -1061,14 +1330,7 @@ public partial class RadialMenuWindow : Window
         Canvas.SetTop(label, labelCenter.Y - labelH / 2);
         label.RenderTransformOrigin = new Point(0.5, 0.5);
         label.RenderTransform = new RotateTransform(rotateDeg);
-        RingCanvas.Children.Add(label);
-
-        if (!_labelTexts.TryGetValue((ring, index), out var list))
-        {
-            list = new List<TextBlock>();
-            _labelTexts[(ring, index)] = list;
-        }
-        list.Add(label);
+        AddSlotLabel(ring, index, label);
     }
 
    // ==================== 子动作菜单（/ 133） ====================
@@ -1183,7 +1445,13 @@ public partial class RadialMenuWindow : Window
 
    // 方向 B 空中晶体弧翼略微外扩 10%，保证透视下每颗晶体片之间清爽透气
             double subR = _ctx3D.Style == Radial3DStyle.TiltedHolo ? _subRadius * 1.12 : _subRadius;
-            _subCtx3D = Radial3DSubMenuRenderer.RenderSubMenu(RingCanvas, _ctx3D, center, subR, _subItemSize, subList);
+   // 子簇锚点固定外扩（原 FocusSubMenu3D 开关已移除）：保持区、虚线起点、中心点击父动作与子簇渲染统一用 subAnchor
+            Point subAnchor = Compute3DSubAnchor(
+                center, new Point(_ctx3D.CenterX, _ctx3D.CenterY),
+                _ringSize, _ctx3D.Style);
+            _subCenterX = subAnchor.X;
+            _subCenterY = subAnchor.Y;
+            _subCtx3D = Radial3DSubMenuRenderer.RenderSubMenu(RingCanvas, _ctx3D, subAnchor, subR, _subItemSize, subList);
             _subItems.Clear();
             for (int i = 0; i < _subCtx3D.Items.Count; i++)
             {
@@ -1199,113 +1467,405 @@ public partial class RadialMenuWindow : Window
 
             _subMenuOpen = true;
             _hoveredSubIndex = -1;
+            Set3DSubMenuFocus(true);
+            if ((_cfg?.FullName3DPill ?? false) && slot.Action is not null)
+                ShowHubHint(slot.Action);
+            else
+                HideHubHint();
             return;
         }
 
         _subCtx3D = null;
 
-   // ---- 经典平面（Flat）子菜单渲染（保持原有逻辑零回归）----
-        double backR = _subRadius + _subItemSize * 0.60 + 6;
-        var backGlow = _hubGlow ?? _sectorHoverShadow ?? _sectorShadow;
-        var backdrop = new Ellipse
-        {
-            Width = backR * 2,
-            Height = backR * 2,
-            Fill = RadialWheelDecorations.HexBrush(_theme.WheelBackground, 0.86),
-            Stroke = _sectorHoverStroke,
-            StrokeThickness = 1.6,
-            IsHitTestVisible = false,
-            Effect = backGlow
-        };
-        Canvas.SetLeft(backdrop, _subCenterX - backR);
-        Canvas.SetTop(backdrop, _subCenterY - backR);
-        RingCanvas.Children.Add(backdrop);
-        _subDecor.Add(backdrop);
+   // ---- 经典平面（Flat）子菜单渲染：固定为与主盘同圆心的扇环绽放（父扇区外缘处展开 + 非父扇区压暗）----
+        Build2DSubWedgeMenu(slot, m, center);
+    }
 
-   // 环形装饰线：一眼看出这是以父动作项为中心展开的子项轮盘
-        double decoR = _subRadius + _subItemSize * 0.50;
-        var decoRing = new Ellipse
+   /// <summary>
+   /// 2D 子动作「同心扇环绽放」子菜单：与主盘共用同一圆心、同一 RadialSectorGeometry 圆角扇环、同一块径向渐变材质，
+   /// 在**父扇区自身外缘之外**（内圈父项即紧贴内圈外侧、覆盖外层圈位置；外圈/第三圈父项即在主盘外缘外侧）沿父扇区中轴
+   /// 展开一圈（1~4 项）或两圈（5~7 项：内圈少、外圈多）小扇片；同时压暗非父扇区聚焦（与 3D 子菜单一致）。
+   /// 子扇片之间由同半径行无缝铺满，整个扇环托盘都是保持区，穿过片间细缝保留高亮不闪断。
+   /// </summary>
+    private void Build2DSubWedgeMenu(RadialSlotData slot, int m, Point parentCenter)
+    {
+        _subWedgeMode = true;
+        _subCenterX = parentCenter.X;
+        _subCenterY = parentCenter.Y;
+        _subWedgeCells.Clear();
+
+        double midAngleDeg = Math.Atan2(parentCenter.Y - _centerY, parentCenter.X - _centerX) * 180.0 / Math.PI;
+        _subWMidAngleDeg = midAngleDeg;
+
+   // 托盘锚定在父动作所在圈层的外缘之外：内圈父项就在内圈外沿（近处）展开，不再被搬到整盘最外圈外
+        double parentOuterR = slot.Ring switch
         {
-            Width = decoR * 2,
-            Height = decoR * 2,
-            Stroke = RadialWheelDecorations.HexBrush(_theme.Accent, 0.55),
-            StrokeThickness = 1,
-            StrokeDashArray = new DoubleCollection { 3, 3 },
+            RadialRing.Inner => _innerOuterR,
+            RadialRing.Outer => _outerOuterR,
+            RadialRing.Third => _thirdOuterR,
+            RadialRing.Extension => _extOuterR,
+            _ => _drawOuterR
+        };
+        Compute2DSubWedgeLayout(_ringSize, parentOuterR, m,
+            out double rIn, out double rOut, out double totalSpanDeg, out int outerCount, out int innerCount);
+        _subWIn = rIn;
+        _subWOut = rOut;
+        _subWTotalSpanDeg = totalSpanDeg;
+
+        _subItemSize = (rOut - rIn) * 0.5;
+        _subRadius = (rIn + rOut) * 0.5;
+        _subOuterR = rOut + 14;
+
+        double sc = _ringSize / 420.0;
+        double sectorGap = Math.Max(1.6, _theme.SectorGap * sc * 0.75);
+        double cornerR = Math.Clamp(_theme.CornerRadius * sc, 3.0, 5.5);
+
+        _subHost = new Canvas
+        {
+            Width = _canvasSize,
+            Height = _canvasSize,
             IsHitTestVisible = false
         };
-        Canvas.SetLeft(decoRing, _subCenterX - decoR);
-        Canvas.SetTop(decoRing, _subCenterY - decoR);
-        RingCanvas.Children.Add(decoRing);
-        _subDecor.Add(decoRing);
+        Panel.SetZIndex(_subHost, 10);
 
-   // 朝主圆心方向 = backAngle；子项以反方向（向外）为中心均匀排布，左右最多覆盖 ±135°，
-   // 因此指向主圆心的 ±45° 区间留空——鼠标沿该方向移回圆心即可退出子菜单。
-        double backAngle = Math.Atan2(_centerY - _subCenterY, _centerX - _subCenterX);
-        double outward = backAngle + Math.PI;
-        double step = Math.PI / 4.0;   // 最多 7 项：7×45° = 270°，+90° 缺口在朝圆心侧
-
-        double badgeFont = Math.Max(11, _subItemSize * 0.30);
-
-        for (int i = 0; i < m; i++)
+   // 同圆心扇环托底盘：外轮廓与主盘外圈严格同心平行
+        var backdrop = new System.Windows.Shapes.Path
         {
-            var action = slot.SubActions[i];
-            double offset = (i - (m - 1) / 2.0) * step;
-            double ang = outward + offset;
-            double ux = Math.Cos(ang), uy = Math.Sin(ang);
-            double x = _subCenterX + ux * _subRadius;
-            double y = _subCenterY + uy * _subRadius;
+            Data = RadialSectorGeometry.Create(
+                _centerX, _centerY,
+                midAngleDeg - totalSpanDeg / 2 - 0.6, midAngleDeg + totalSpanDeg / 2 + 0.6,
+                rIn - 2.5, rOut + 3.0, "Original", 0, cornerR + 2.5),
+            Fill = RadialWheelDecorations.HexBrush(_theme.WheelBackground, 0.98),
+            Stroke = RadialWheelDecorations.HexBrush(_theme.Accent, 0.42),
+            StrokeThickness = 1,
+            Effect = _sectorShadow,
+            IsHitTestVisible = false
+        };
+        _subHost.Children.Add(backdrop);
+        _subDecor.Add(backdrop);
 
-   // 子项圆形按钮：主题底色 + 强调色粗描边 + 辉光，明显区别于主轮盘扇区
-            var badge = new Border
-            {
-                Width = _subItemSize,
-                Height = _subItemSize,
-                CornerRadius = new CornerRadius(_subItemSize / 2),
-                Background = RadialWheelDecorations.HexBrush(_theme.WheelBackground, 1.0),
-                BorderBrush = RadialWheelDecorations.HexBrush(_theme.Accent, 0.95),
-                BorderThickness = new Thickness(2.2),
-                Effect = backGlow,
-                IsHitTestVisible = false
-            };
+   // 组织扇片行：单圈一行；双圈时先排外圈（outerCount 片）再排内圈（innerCount 片），每行内按从左到右（角度递增）顺序
+        double rowGap = Math.Max(3.0, _ringSize * 0.007);
+        double innerThick = innerCount > 0 ? (rOut - rIn - rowGap) * 0.5 : 0;
+        var rowsSpec = new List<(int Count, double R0, double R1, int StartIdx)>();
+        if (innerCount > 0)
+        {
+            rowsSpec.Add((outerCount, rIn + innerThick + rowGap, rOut, 0));
+            rowsSpec.Add((innerCount, rIn, rIn + innerThick, outerCount));
+        }
+        else
+        {
+            rowsSpec.Add((outerCount, rIn, rOut, 0));
+        }
 
-            var iconSource = ActionIconConverter.ConvertStatic(action);
-            double iconSize = _subItemSize * 0.54;
-            if (iconSource is not null)
+        foreach (var row in rowsSpec)
+        {
+            double rowStepDeg = totalSpanDeg / row.Count;
+            for (int k = 0; k < row.Count; k++)
             {
-                badge.Child = new Image { Source = iconSource, Width = iconSize, Height = iconSize, Stretch = Stretch.Uniform };
-            }
-            else
-            {
-                badge.Child = new TextBlock
+                int idx = row.StartIdx + k;
+                if (idx >= m) break;
+                var action = slot.SubActions[idx];
+                double a0 = midAngleDeg - totalSpanDeg / 2 + k * rowStepDeg;
+                double a1 = a0 + rowStepDeg;
+                double r0 = row.R0, r1 = row.R1;
+
+                var wedgePath = new System.Windows.Shapes.Path
                 {
-                    Text = FirstCharConverter.GetFirstChar(action.Name),
-                    Foreground = WpfBrushes.White,
-                    FontSize = badgeFont,
-                    FontWeight = FontWeights.Bold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
+                    Data = RadialSectorGeometry.Create(_centerX, _centerY, a0, a1, r0, r1, "Original", sectorGap, cornerR),
+                    Fill = _sectorFill,
+                    Stroke = _themedBorderBrush,
+                    StrokeThickness = _themedStrokeW,
+                    IsHitTestVisible = false
                 };
-            }
-            Canvas.SetLeft(badge, x - _subItemSize / 2);
-            Canvas.SetTop(badge, y - _subItemSize / 2);
-            RingCanvas.Children.Add(badge);
+                _subHost.Children.Add(wedgePath);
 
-            _subItems.Add(new SubItemVisual
-            {
-                Action = action,
-                Badge = badge,
-                X = x,
-                Y = y
-            });
+                double midA = (a0 + a1) * 0.5 * Math.PI / 180.0;
+                double midR = (r0 + r1) * 0.5;
+                double x = _centerX + Math.Cos(midA) * midR;
+                double y = _centerY + Math.Sin(midA) * midR;
+                double iconSize = Math.Clamp((r1 - r0) * 0.50, 12.0, 22.0);
+
+                var iconSource = ActionIconConverter.ConvertStatic(action);
+                FrameworkElement iconNode;
+                if (iconSource is not null)
+                {
+                    iconNode = new Image { Source = iconSource, Width = iconSize, Height = iconSize, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+                }
+                else
+                {
+                    iconNode = new Border
+                    {
+                        Width = iconSize * 0.92,
+                        Height = iconSize * 0.92,
+                        CornerRadius = new CornerRadius(iconSize),
+                        Background = _themedBadgeBrush,
+                        IsHitTestVisible = false,
+                        Child = new TextBlock
+                        {
+                            Text = FirstCharConverter.GetFirstChar(action.Name),
+                            Foreground = _themedBadgeTextBrush,
+                            FontSize = Math.Max(9, iconSize * 0.5),
+                            FontWeight = FontWeights.Bold,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            IsHitTestVisible = false
+                        }
+                    };
+                }
+                double nodeSize = iconNode.Width;
+                Canvas.SetLeft(iconNode, x - nodeSize / 2);
+                Canvas.SetTop(iconNode, y - nodeSize / 2);
+                _subHost.Children.Add(iconNode);
+                _subDecor.Add(iconNode);
+
+                _subWedgeCells.Add((r0, r1, a0 - midAngleDeg, a1 - midAngleDeg));
+                _subItems.Add(new SubItemVisual
+                {
+                    Action = action,
+                    WedgePath = wedgePath,
+                    X = x,
+                    Y = y
+                });
+            }
+        }
+
+        ContentCanvas.Children.Add(_subHost);
+        if (_cfg?.WheelAnimationsEnabled == true)
+        {
+   // 从主盘圆心轻微向外舒展 + 淡入，像从主盘长出来的一圈扇叶
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var st = new ScaleTransform(0.94, 0.94, _centerX, _centerY);
+            _subHost.RenderTransform = st;
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, 1.0, TimeSpan.FromMilliseconds(105)) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, 1.0, TimeSpan.FromMilliseconds(105)) { EasingFunction = ease });
+            _subHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(90)) { EasingFunction = ease });
         }
 
         _subMenuOpen = true;
         _hoveredSubIndex = -1;
+        SetMainSubBadgesVisible(false);
+        Set2DSubMenuFocus(true);
+    }
+
+    private void SetSubButtonContent(Border badge, ActionBase action, double iconSize, double badgeFont)
+    {
+        var iconSource = ActionIconConverter.ConvertStatic(action);
+        if (iconSource is not null)
+        {
+            badge.Child = new Image { Source = iconSource, Width = iconSize, Height = iconSize, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+        }
+        else
+        {
+            badge.Child = new TextBlock
+            {
+                Text = FirstCharConverter.GetFirstChar(action.Name),
+                Foreground = _themedBadgeTextBrush,
+                FontSize = badgeFont,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false
+            };
+        }
+    }
+
+   /// <summary>
+   /// 2D 同心扇环绽放几何：返回内半径 rIn、外半径 rOut、总张角 totalSpanDeg、外圈片数 outerCount、内圈片数 innerCount。
+   /// rIn = 父扇区所在圈层外半径 parentOuterR + 呼吸缝（内圈父项即在父扇区正外侧展开，不再跳到整盘最外圈之外）；
+   /// ≤4 项单圈；5~7 项双圈（外圈 3/3/4，内圈 2/3/3），外圈角步长按目标弧宽约 39px（0.082s）计算，总张角紧凑集中。
+   /// </summary>
+    internal static void Compute2DSubWedgeLayout(
+        double ringSize, double parentOuterR, int count,
+        out double rIn, out double rOut, out double totalSpanDeg,
+        out int outerCount, out int innerCount)
+    {
+        int m = Math.Max(1, Math.Min(RadialMenuConfig.MaxSubActions, count));
+        double rimGap = Math.Max(8.0, ringSize * 0.02);
+        rIn = parentOuterR + rimGap;
+
+        double bandW;
+        if (m <= 4)
+        {
+            outerCount = m;
+            innerCount = 0;
+            bandW = Math.Clamp(ringSize * 0.095, 38.0, 60.0);
+        }
+        else
+        {
+            outerCount = (m + 1) / 2;
+            innerCount = m - outerCount;
+            bandW = Math.Clamp(ringSize * 0.145, 58.0, 92.0);
+        }
+        rOut = rIn + bandW;
+
+        double rRef = innerCount > 0 ? (rIn + bandW * 0.75) : ((rIn + rOut) * 0.5);
+        double targetW = Math.Clamp(ringSize * 0.082, 32.0, 48.0);
+        double stepRad = targetW / rRef;
+        totalSpanDeg = outerCount * stepRad * 180.0 / Math.PI;
+    }
+
+    private double RelativeAngleFromMid(Point pos)
+    {
+        double a = Math.Atan2(pos.Y - _centerY, pos.X - _centerX) * 180.0 / Math.PI;
+        double d = (a - _subWMidAngleDeg) % 360.0;
+        if (d > 180) d -= 360;
+        if (d < -180) d += 360;
+        return d;
+    }
+
+   /// <summary>
+   /// 计算 3D 子键簇锚点：始终沿父槽位相对主盘圆心的外法线外推（机械/键帽 0.14×RingSize，全息 0.10×RingSize），
+   /// 让出主盘外圈可视区并尽量露出父键边缘；保持朝主盘圆心的 ±45° 退出缺口不变（原 FocusSubMenu3D 开关已移除，行为固定启用）。
+   /// </summary>
+    internal static Point Compute3DSubAnchor(
+        Point parentCenter, Point wheelCenter, double ringSize, Radial3DStyle style)
+    {
+        double dx = parentCenter.X - wheelCenter.X, dy = parentCenter.Y - wheelCenter.Y;
+        double len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 1.0) return parentCenter;
+        double shift = ringSize * (style == Radial3DStyle.TiltedHolo ? 0.10 : 0.14);
+        return new Point(parentCenter.X + dx / len * shift, parentCenter.Y + dy / len * shift);
+    }
+
+    /// <summary>
+    /// 2D 子菜单展开期间压暗非父扇区：整盘覆盖一层「挖空父扇区」的半透明压暗遮罩（压暗底盘/扇区填充/空槽/描边），
+    /// 同时把各槽位的图标、底座、文字、角标淡压到 0.42；不再改扇区 Path 自身 Opacity——否则 DiscBase 主题下
+    /// 扇区路径变透明会透出同色亮底盘，空槽暗凹坑反而被亮底盘混亮。收起子菜单或重建时恢复全亮。
+    /// </summary>
+    private void Set2DSubMenuFocus(bool focused)
+    {
+        if (_ctx3D is not null) return;
+        bool animate = _cfg?.WheelAnimationsEnabled ?? true;
+        foreach (var kv in _slotContentElements)
+        {
+            bool isParent = _subParent == kv.Key;
+            double target = (focused && !isParent) ? 0.42 : 1.0;
+            foreach (var el in kv.Value)
+                ApplyElementOpacity(el, target, animate);
+        }
+
+        if (focused)
+        {
+            Remove2DFocusScrimImmediate();
+            Build2DFocusScrim(animate);
+        }
+        else
+        {
+            FadeOut2DFocusScrim(animate);
+        }
+    }
+
+    private void Build2DFocusScrim(bool animate)
+    {
+        // 整盘圆形区域减去父扇区几何：父扇区保持全亮，其余所有扇区/空槽/底盘统一压暗
+        Geometry disc = new EllipseGeometry(new Point(_centerX, _centerY), _drawOuterR + 2.0, _drawOuterR + 2.0);
+        Geometry geometry = disc;
+        if (_subParent is { } parent
+            && _sectorPaths.TryGetValue(parent, out var parentPath)
+            && parentPath.Data is not null)
+        {
+            geometry = Geometry.Combine(disc, parentPath.Data, GeometryCombineMode.Exclude, null);
+        }
+        geometry.Freeze();
+
+        var fill = new SolidColorBrush(WpfColor.FromArgb(0x66, 0x00, 0x00, 0x00));
+        fill.Freeze();
+        var scrim = new Path
+        {
+            Data = geometry,
+            Fill = fill,
+            IsHitTestVisible = false,
+            Opacity = animate ? 0.0 : 1.0
+        };
+        // 位于扇区层（1/2）与悬停覆盖层（6）之间：不盖父扇区悬停高亮，又盖住底盘/空槽/扇区填充
+        Panel.SetZIndex(scrim, 5);
+        RingCanvas.Children.Add(scrim);
+        _focusScrim = scrim;
+        if (animate)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            scrim.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease });
+        }
+    }
+
+    private void FadeOut2DFocusScrim(bool animate)
+    {
+        var scrim = _focusScrim;
+        if (scrim is null) return;
+        if (!animate)
+        {
+            Remove2DFocusScrimImmediate();
+            return;
+        }
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease };
+        fade.Completed += (_, _) =>
+        {
+            if (scrim.Parent is Panel panel) panel.Children.Remove(scrim);
+            if (ReferenceEquals(_focusScrim, scrim)) _focusScrim = null;
+        };
+        scrim.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void Remove2DFocusScrimImmediate()
+    {
+        if (_focusScrim is not null)
+        {
+            if (_focusScrim.Parent is Panel panel) panel.Children.Remove(_focusScrim);
+            _focusScrim = null;
+        }
+    }
+
+   /// <summary>
+   /// 子菜单展开期间压暗非父扇区（直接整体调扇区宿主与全息叠层的 Opacity，不改 Fill/Stroke 状态机，零冲突），
+   /// 收起子菜单或重建时恢复全亮。
+   /// </summary>
+    private void Set3DSubMenuFocus(bool focused)
+    {
+        if (_ctx3D is null) return;
+        bool animate = _cfg?.WheelAnimationsEnabled ?? true;
+        foreach (var kv in _ctx3D.Sectors)
+        {
+            bool isParent = _subParent == kv.Key;
+            double targetOpacity = (focused && !isParent) ? 0.42 : 1.0;
+            ApplyElementOpacity(kv.Value.HostContainer, targetOpacity, animate);
+            if (kv.Value.OverlayContent is not null)
+                ApplyElementOpacity(kv.Value.OverlayContent, targetOpacity, animate);
+        }
+    }
+
+    private static void ApplyElementOpacity(UIElement? el, double target, bool animate)
+    {
+        if (el is null) return;
+        if (!animate)
+        {
+            el.BeginAnimation(OpacityProperty, null);
+            el.Opacity = target;
+            return;
+        }
+        el.BeginAnimation(OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(110))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
     }
 
     private int HitSubItem(Point pos)
     {
         if (!_subMenuOpen) return -1;
+        if (_subWedgeMode)
+        {
+            double dx = pos.X - _centerX, dy = pos.Y - _centerY;
+            double r = Math.Sqrt(dx * dx + dy * dy);
+            double rel = RelativeAngleFromMid(pos);
+            for (int i = 0; i < _subWedgeCells.Count && i < _subItems.Count; i++)
+            {
+                var c = _subWedgeCells[i];
+                if (r >= c.R0 && r <= c.R1 && rel >= c.Rel0 && rel <= c.Rel1) return i;
+            }
+            return -1;
+        }
         double hitR = _subItemSize * 0.62;
         for (int i = 0; i < _subItems.Count; i++)
         {
@@ -1314,6 +1874,22 @@ public partial class RadialMenuWindow : Window
         }
 
         return -1;
+    }
+
+    /// <summary>
+    /// 3D 盘面名称是否可能不完整：按估算文字宽度判断盘面标签是否会被省略号截断
+    /// （中文按 1 字宽、ASCII 按 0.56 字宽估算，略保守以确保长名称能弹出浮签）。
+    /// </summary>
+    private bool ShouldShow3DNameTip(RadialRing ring, ActionBase action)
+    {
+        if (_ctx3D is null || string.IsNullOrEmpty(action.Name)) return false;
+        double sc = _ringSize / 420.0;
+        double fontSize = Math.Clamp((ring == RadialRing.Third ? 9.5 : (ring == RadialRing.Inner ? 10.5 : 9.5)) * sc, 8.0, 12.0);
+        double maxBox = (ring == RadialRing.Inner ? 58.0 : (ring == RadialRing.Outer ? 48.0 : 44.0)) * sc;
+        double estimated = 0;
+        foreach (char c in action.Name)
+            estimated += c > 0x7F ? fontSize : fontSize * 0.56;
+        return estimated > maxBox * 0.94;
     }
 
     private void SetSubHover(int index)
@@ -1327,38 +1903,151 @@ public partial class RadialMenuWindow : Window
             var acts = new List<ActionBase>(_subItems.Count);
             for (int i = 0; i < _subItems.Count; i++) acts.Add(_subItems[i].Action);
             Radial3DSubMenuRenderer.ApplySubHover(_subCtx3D, index, acts);
-   // 3D 子项已在外沿显示立体铭牌，中心 Hub 保持清爽不重复叠盖
-            HideHubHint();
+   // 3D 子项悬停时由子渲染器在外沿显示立体铭牌（隐藏盘下父项铭牌避免重复）；
+   // 未指向具体子项且在聚焦模式开启时，在盘下铭牌显示父动作全名
+            if (index < 0 && (_cfg?.FullName3DPill ?? false) && _subParentSlot.Action is { } parentAct)
+                ShowHubHint(parentAct);
+            else
+                HideHubHint();
             return;
         }
 
+        bool wedgeSub = _subWedgeMode;
         if (_hoveredSubIndex >= 0 && _hoveredSubIndex < _subItems.Count)
         {
             var prev = _subItems[_hoveredSubIndex];
-            prev.Badge.BorderBrush = RadialWheelDecorations.HexBrush(_theme.Accent, 0.95);
-            prev.Badge.BorderThickness = new Thickness(2.2);
-            prev.Badge.Background = RadialWheelDecorations.HexBrush(_theme.WheelBackground, 1.0);
-            prev.Badge.Effect = _hubGlow ?? _sectorHoverShadow ?? _sectorShadow;
+            if (wedgeSub)
+            {
+                if (prev.WedgePath is not null)
+                {
+                    prev.WedgePath.Fill = _sectorFill;
+                    prev.WedgePath.Stroke = _themedBorderBrush;
+                    prev.WedgePath.StrokeThickness = _themedStrokeW;
+                    prev.WedgePath.Effect = null;
+                }
+            }
+            else if (prev.Badge is { } pb)
+            {
+                pb.BorderBrush = RadialWheelDecorations.HexBrush(_theme.Accent, 0.95);
+                pb.BorderThickness = new Thickness(2.2);
+                pb.Background = RadialWheelDecorations.HexBrush(_theme.WheelBackground, 1.0);
+                pb.Effect = _hubGlow ?? _sectorHoverShadow ?? _sectorShadow;
+            }
         }
 
         _hoveredSubIndex = index;
         if (index >= 0 && index < _subItems.Count)
         {
             var cur = _subItems[index];
-            cur.Badge.BorderBrush = RadialWheelDecorations.HexBrush(_theme.WheelHighlightText, 1.0);
-            cur.Badge.BorderThickness = new Thickness(3.0);
-            cur.Badge.Background = _sectorHoverStroke;
-            cur.Badge.Effect = _sectorHoverShadow ?? _hubGlow ?? _sectorShadow;
+            if (wedgeSub)
+            {
+                if (cur.WedgePath is not null)
+                {
+                    cur.WedgePath.Fill = _sectorHoverFill;
+                    cur.WedgePath.Stroke = _sectorHoverStroke;
+                    cur.WedgePath.StrokeThickness = _themedHoverStrokeW;
+                    cur.WedgePath.Effect = _sectorHoverShadow;
+                }
+            }
+            else if (cur.Badge is { } cb)
+            {
+                cb.BorderBrush = RadialWheelDecorations.HexBrush(_theme.WheelHighlightText, 1.0);
+                cb.BorderThickness = new Thickness(3.0);
+                cb.Background = _sectorHoverStroke;
+                cb.Effect = _sectorHoverShadow ?? _hubGlow ?? _sectorShadow;
+            }
             ShowHubHint(cur.Action);
         }
         else if (_subMenuOpen)
         {
-            HideHubHint();
+            if (wedgeSub && _subParentSlot?.Action is { } parentAct && (_cfg?.ShowFullNameHint ?? false))
+                ShowHubHint(parentAct);
+            else
+                HideHubHint();
         }
+    }
+
+    private void SetMainSubBadgesVisible(bool visible)
+    {
+        var vis = visible ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var b in _mainSubBadges) b.Visibility = vis;
+    }
+
+   /// <summary>
+   /// 子菜单指针移动公共处理（鼠标模式与手势模式共用，非网格模式与旧逻辑完全等价）：
+   /// 返回 true 表示指针已被子菜单消化；返回 false 表示子菜单已关闭，调用方继续主扇区命中。
+   /// </summary>
+    private bool HandleOpenSubMenuPointer(Point pos)
+    {
+        if (!_subMenuOpen) return false;
+        int subHit = HitSubItem(pos);
+        if (subHit >= 0)
+        {
+            SetSubHover(subHit);
+            DrawSubIndicatorLine();
+            return true;
+        }
+
+   // 扇环托盘内部（含片间细缝微容差）：穿过分隔细缝时保留当前高亮子扇片与提示，不闪断
+        if (_subWedgeMode && IsInSubWedgeZone(pos, 2.0, 0.4))
+        {
+            DrawSubIndicatorLine();
+            return true;
+        }
+
+        SetSubHover(-1);
+        if (IsInSubHoldZone(pos))
+        {
+            DrawSubIndicatorLine();
+            return true;
+        }
+
+        if (TryHitMainSlot(pos, out var pr, out var pi, out _)
+            && _subParent is { } parent && pr == parent.Ring && pi == parent.Index)
+        {
+            DrawSubIndicatorLine();
+            return true;
+        }
+
+        CloseSubMenu();
+        return false;
+    }
+
+   /// <summary>
+   /// 子菜单保持展开区域：同心扇环模式 = 紧贴父扇区外缘的扇环托盘及其外扩磁吸包络（径向 ±12px 覆盖托盘与父扇区之间缝隙、角度 ±2°）；
+   /// 圆盘/3D 模式沿用原圆心保持半径。调用顺序在父扇区判断之前，但包络仅在父扇区外侧外扩，不会吞掉远端相邻扇区。
+   /// </summary>
+    private bool IsInSubHoldZone(Point pos)
+    {
+        if (_subWedgeMode)
+            return IsInSubWedgeZone(pos, 12.0, 2.0);
+        return Distance(pos, _subCenterX, _subCenterY) <= _subOuterR;
+    }
+
+    private bool IsInSubWedgeZone(Point pos, double marginR, double marginDeg)
+    {
+        double dx = pos.X - _centerX, dy = pos.Y - _centerY;
+        double r = Math.Sqrt(dx * dx + dy * dy);
+        if (r < _subWIn - marginR || r > _subWOut + marginR) return false;
+        double rel = RelativeAngleFromMid(pos);
+        return Math.Abs(rel) <= (_subWTotalSpanDeg / 2.0 + marginDeg);
     }
 
     private void CloseSubMenu()
     {
+        // 只有子菜单确实打开过才会进入压暗状态；未打开时直接跳过，避免每次 SetRings / Dismiss / 鼠标离窗
+        // 都对全部扇区路径与内容元素无意义地启动一轮 110ms 透明度恢复动画。
+        if (_subMenuOpen)
+        {
+            Set3DSubMenuFocus(false);
+            Set2DSubMenuFocus(false);
+        }
+        if (_active3DNamePill is not null)
+        {
+            RingCanvas.Children.Remove(_active3DNamePill);
+            _active3DNamePill = null;
+        }
+
         if (_subCtx3D is not null)
         {
             foreach (var d in _subCtx3D.DecorElements)
@@ -1374,10 +2063,22 @@ public partial class RadialMenuWindow : Window
         }
 
         foreach (var it in _subItems)
-            RingCanvas.Children.Remove(it.Badge);
+        {
+            if (it.WedgePath is not null)
+                (it.WedgePath.Parent as Panel)?.Children.Remove(it.WedgePath);
+            if (it.Badge is not null)
+                (it.Badge.Parent as Panel)?.Children.Remove(it.Badge);
+        }
         _subItems.Clear();
-        foreach (var d in _subDecor) RingCanvas.Children.Remove(d);
+        _subWedgeCells.Clear();
+        foreach (var d in _subDecor)
+            (d.Parent as Panel)?.Children.Remove(d);
         _subDecor.Clear();
+        if (_subHost is not null)
+        {
+            ContentCanvas.Children.Remove(_subHost);
+            _subHost = null;
+        }
 
    // 恢复之前锁定的父槽位视觉态
         if (_ctx3D is not null && _subParent is { } prevParent)
@@ -1390,9 +2091,11 @@ public partial class RadialMenuWindow : Window
         }
 
         _subMenuOpen = false;
+        _subWedgeMode = false;
         _subParent = null;
         _subParentSlot = null;
         _hoveredSubIndex = -1;
+        SetMainSubBadgesVisible(true);
     }
 
     private void FireSubAction(ActionBase action)
@@ -1425,13 +2128,41 @@ public partial class RadialMenuWindow : Window
                     Radial3DWheelRenderer.ApplySectorState(_ctx3D, ring, index, Sector3DState.Hovered, animate: true);
                 }
             }
-            else if (_sectorPaths.TryGetValue((ring, index), out var path))
+            else
             {
-                path.Fill = _sectorHoverFill;
-                path.Stroke = _sectorHoverStroke;
-                path.StrokeThickness = _themedHoverStrokeW;
-                path.Effect = _sectorHoverShadow;
+                if (_sectorPaths.TryGetValue((ring, index), out var path) && _hoverOverlay is not null)
+                {
+   // 2D 悬停高亮走覆盖层：原扇区 Fill/Stroke 不动，切换零残留；开启过渡时高亮淡入
+                    _hoverOverlay.BeginAnimation(OpacityProperty, null);
+                    _hoverOverlay.Data = path.Data;
+                    _hoverOverlay.Fill = _sectorHoverFill;
+                    _hoverOverlay.Stroke = _sectorHoverStroke;
+                    _hoverOverlay.StrokeThickness = _themedHoverStrokeW;
+                    _hoverOverlay.Effect = _sectorHoverShadow;
+                    _hoverOverlay.Visibility = Visibility.Visible;
+                    if (_cfg?.WheelAnimationsEnabled == true)
+                    {
+                        _hoverOverlay.Opacity = 0;
+                        _hoverOverlay.BeginAnimation(OpacityProperty,
+                            new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(85))
+                            {
+                                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                            });
+                    }
+                    else
+                    {
+                        _hoverOverlay.Opacity = 1.0;
+                    }
+                }
                 ApplyThemedLabelColor(ring, index, highlighted: true);
+   // 图标悬停微放大（围绕图标中心，不带动扇区与文字）
+                if (_slotIconScales.TryGetValue((ring, index), out var iconScale) && _cfg?.WheelAnimationsEnabled == true)
+                {
+                    var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    var dur = TimeSpan.FromMilliseconds(110);
+                    iconScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.12, dur) { EasingFunction = ease });
+                    iconScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.12, dur) { EasingFunction = ease });
+                }
             }
         }
 
@@ -1442,18 +2173,25 @@ public partial class RadialMenuWindow : Window
 
             if (ring == RadialRing.Extension)
             {
-   // 扩展圈：虚线指示线 + 中心显示提示（扩展圈扇区上没有可见文字）
+   // 扩展圈：虚线指示线 + 显示全名提示
                 DrawIndicatorLine(dashed: true);
                 ShowHubHint(slot.Action);
             }
             else
             {
-   // 内圈/外圈：实线指示线；中心默认空白。
-   // ★ 但「有图标时隐藏文字」开启且该动作的文字确被隐藏（有图标）时，
-   //   中心 hub 显示动作名称——与扩展圈提示同款样式。
+   // 内圈/外圈：实线指示线；2D 开启盘缘外铭牌、3D 开启立体全名铭牌时悬停必显示完整动作名（图标+文字），
+   // 关闭铭牌开关则回退旧规则（仅隐藏文字的有图标动作在 hub 显示纯文本）。
                 DrawIndicatorLine(dashed: false);
-                if (_hideLabelIfIcon && HasIcon(slot.Action))
+                bool fullNamePillActive = _ctx3D is not null
+                    ? (_cfg?.FullName3DPill ?? false)
+                    : (_cfg?.ShowFullNameHint ?? false);
+                if (fullNamePillActive)
+                    ShowHubHint(slot.Action);
+                else if (_hideLabelIfIcon && HasIcon(slot.Action))
                     ShowHubHintText(slot.Action.Name);
+                else if (_ctx3D is not null && ShouldShow3DNameTip(ring, slot.Action))
+   // 3D 密圈自动省略盘面文字、或长名称在盘面被截断时，悬停用光标旁轻量浮签显示完整名称
+                    ShowCursorTip(ActionIconConverter.ConvertStatic(slot.Action), slot.Action.Name);
                 else
                     HideHubHint();
             }
@@ -1496,13 +2234,32 @@ public partial class RadialMenuWindow : Window
                 Radial3DWheelRenderer.ApplySectorState(_ctx3D, prevRing, prevIdx, nextState, animate: true);
             }
         }
-        else if (_sectorPaths.TryGetValue((prevRing, prevIdx), out var prevPath))
+        else
         {
-            bool hadAction = _slotMap.TryGetValue((prevRing, prevIdx), out var slot) && slot.Action is not null;
-            prevPath.Fill = hadAction ? _sectorFill : _sectorFillEmpty;
-            prevPath.Stroke = _themedBorderBrush;
-            prevPath.StrokeThickness = _themedStrokeW;
-            prevPath.Effect = _sectorShadow;
+   // 2D：隐藏悬停覆盖层并还原图标微放大（原扇区外观从未改动，无需重置）
+            if (_hoverOverlay is not null)
+            {
+                _hoverOverlay.BeginAnimation(OpacityProperty, null);
+                _hoverOverlay.Opacity = 1.0;
+                _hoverOverlay.Visibility = Visibility.Collapsed;
+            }
+            if (_slotIconScales.TryGetValue((prevRing, prevIdx), out var iconScale))
+            {
+                iconScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                iconScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                if (_cfg?.WheelAnimationsEnabled == true)
+                {
+                    var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    var dur = TimeSpan.FromMilliseconds(95);
+                    iconScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(iconScale.ScaleX, 1.0, dur) { EasingFunction = ease });
+                    iconScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(iconScale.ScaleY, 1.0, dur) { EasingFunction = ease });
+                }
+                else
+                {
+                    iconScale.ScaleX = 1.0;
+                    iconScale.ScaleY = 1.0;
+                }
+            }
             ApplyThemedLabelColor(prevRing, prevIdx, highlighted: false);
         }
 
@@ -1574,6 +2331,7 @@ public partial class RadialMenuWindow : Window
             ? TransformHoloPoint(new Point(_ctx3D.CenterX, _ctx3D.CenterY))
             : new Point(_canvasSize / 2, _canvasSize / 2);
         DrawIndicatorFrom(origin.X, origin.Y, _hubR + 2, dashed);
+        RepositionCursorTip();
     }
 
    // ==================== 方向 B：零重建 GPU 视差微倾（手势与热键模式均生效） ====================
@@ -1655,56 +2413,273 @@ public partial class RadialMenuWindow : Window
    /// </summary>
     private void DrawSubIndicatorLine()
     {
-        DrawIndicatorFrom(_subCenterX, _subCenterY, _subRadius * 0.36, dashed: true);
+        double startOffset = _subWedgeMode ? _subItemSize * 0.55 : _subRadius * 0.36;
+        DrawIndicatorFrom(_subCenterX, _subCenterY, startOffset, dashed: true);
+        RepositionCursorTip();
+    }
+
+   /// <summary>
+   /// 鼠标旁轻量名称浮签：圆角 8 圆润小胶囊 + 可选小图标 + 完整水平名称，紧贴光标右下方（16px 偏移），
+   /// 靠近画布右/下边缘时自动翻到左/上方，不遮光标也不出画布；替代远处的中心 hub 提示。
+   /// </summary>
+    private void ShowCursorTip(ImageSource? iconSource, string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            HideCursorTip();
+            return;
+        }
+   // 与中心 hub / 其它铭牌互斥
+        HubContent.Visibility = Visibility.Collapsed;
+        HubBorder.Visibility = Visibility.Collapsed;
+        HubBorder.Background = WpfBrushes.Transparent;
+        if (_active3DNamePill is not null)
+        {
+            RingCanvas.Children.Remove(_active3DNamePill);
+            _active3DNamePill = null;
+        }
+
+        CursorTip.Background = RadialWheelDecorations.HexBrush(_theme.WheelBackground, 0.96);
+        CursorTip.BorderBrush = RadialWheelDecorations.HexBrush(_theme.Accent, 0.5);
+        CursorTip.Effect = _sectorShadow;
+
+        if (iconSource is not null)
+        {
+            CursorTipIcon.Source = iconSource;
+            CursorTipIcon.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CursorTipIcon.Visibility = Visibility.Collapsed;
+        }
+
+        CursorTipText.Text = text;
+        CursorTipText.Foreground = _themedLabelBrush;
+        double maxTextW = Math.Max(120, Math.Min(260, _ringSize * 0.52));
+        CursorTipText.MaxWidth = maxTextW;
+        CursorTip.Visibility = Visibility.Visible;
+        RepositionCursorTip();
+    }
+
+   /// <summary>
+   /// 直接以固定有限宽度测内部 TextBlock 并显式算出浮签宽高（不依赖外层 Border.DesiredSize 的缓存状态），
+   /// 保证每次光标移动重定位时尺寸恒定准确。
+   /// </summary>
+    private void MeasureCursorTip(out double w, out double h)
+    {
+        double maxTextW = CursorTipText.MaxWidth;
+        CursorTipText.Measure(new WpfSize(maxTextW, 40));
+        double textW = CursorTipText.DesiredSize.Width, textH = CursorTipText.DesiredSize.Height;
+        double iconAllowance = CursorTipIcon.Visibility == Visibility.Visible ? 14.0 + 5.0 : 0.0;
+   // Padding 7,3 + BorderThickness 1
+        w = Math.Ceiling(textW + iconAllowance + 14.0 + 2.0);
+        h = Math.Ceiling(Math.Max(textH, 14.0) + 6.0 + 2.0);
+    }
+
+    private void RepositionCursorTip()
+    {
+        if (CursorTip.Visibility != Visibility.Visible) return;
+        MeasureCursorTip(out double w, out double h);
+   // 沿「主盘圆心→光标」的外法线方向偏移（上象限往上放、左象限往左放），落在子扇环外侧空白处，不蹭相邻子扇片
+        double vx = _cursorX - _centerX, vy = _cursorY - _centerY;
+        double x = vx >= 0 ? (_cursorX + 16) : (_cursorX - w - 14);
+        double y = vy >= 0 ? (_cursorY + 16) : (_cursorY - h - 14);
+        if (x + w > _canvasSize - 6) x = _cursorX - w - 14;
+        if (x < 6) x = _cursorX + 16;
+        if (y + h > _canvasSize - 6) y = _cursorY - h - 12;
+        if (y < 6) y = _cursorY + 16;
+        x = Clamp(x, 6, Math.Max(6, _canvasSize - w - 6));
+        y = Clamp(y, 6, Math.Max(6, _canvasSize - h - 6));
+        CursorTip.Width = w;
+        CursorTip.Height = h;
+        CursorTip.Margin = new Thickness(x, y, 0, 0);
+    }
+
+    private void HideCursorTip()
+    {
+        CursorTip.Visibility = Visibility.Collapsed;
     }
 
    // ==================== 中心提示区（扩展圈命中 / 隐藏文字的动作悬停） ====================
 
-   /// <summary>在中心 hub 显示动作提示（有图标时为图标+文本，否则纯文本）。</summary>
+    internal bool IsHubHintVisibleForTest
+        => HubBorder.Visibility == Visibility.Visible && HubContent.Visibility == Visibility.Visible;
+    internal double RingCanvasOpacityForTest => RingCanvas.Opacity;
+    internal double ContentCanvasOpacityForTest => ContentCanvas.Opacity;
+    internal bool CursorTipVisibleForTest => CursorTip.Visibility == Visibility.Visible;
+    internal string CursorTipTextForTest => CursorTipText.Text;
+    internal Brush HubBorderBackgroundForTest => HubBorder.Background;
+    internal Rect CursorTipRectForTest
+    {
+        get
+        {
+            MeasureCursorTip(out double w, out double h);
+            return new Rect(CursorTip.Margin.Left, CursorTip.Margin.Top, w, h);
+        }
+    }
+    internal double HubHintCenterYForTest
+        => HubBorder.HorizontalAlignment == HorizontalAlignment.Center
+            ? _centerY
+            : (HubBorder.Margin.Top + HubBorder.DesiredSize.Height / 2.0);
+
+   /// <summary>显示动作提示：2D 且开启 ShowFullNameHint 时走盘缘外全名胶囊铭牌，否则在光标旁显示轻量名称浮签；3D 按 FullName3DPill 走盘下铭牌或中心 hub 提示。</summary>
     private void ShowHubHint(ActionBase action)
     {
-        HubContent.Visibility = Visibility.Visible;
-
         var iconSource = ActionIconConverter.ConvertStatic(action);
+        if (_ctx3D is not null)
+        {
+            if (_cfg?.FullName3DPill ?? false)
+            {
+                Show3DPillHint(iconSource, action.Name);
+                return;
+            }
+        }
+        else
+        {
+            if (_cfg?.ShowFullNameHint ?? false)
+            {
+                ShowPillHint(iconSource, action.Name);
+                return;
+            }
+            // 2D 固定行为：未开启盘缘外铭牌时始终走光标旁轻量名称浮签
+            ShowCursorTip(iconSource, action.Name);
+            return;
+        }
+
+        SetupLegacyHubHintLayout();
         if (iconSource is not null)
         {
             HubIcon.Source = iconSource;
             HubIcon.Visibility = Visibility.Visible;
-   // ★ 图标自动缩放：不超出 hub 直径的 50%
             double maxIconSize = _hubR * 0.9;
             HubIcon.Width = Math.Min(24, maxIconSize);
             HubIcon.Height = Math.Min(24, maxIconSize);
+            HubIcon.Margin = new Thickness(0, 0, 0, 2);
         }
         else
         {
             HubIcon.Visibility = Visibility.Collapsed;
         }
 
-        ShowHubHintCore(action.Name);
+        ShowLegacyHubHintCore(action.Name);
     }
 
-   /// <summary>在中心 hub 显示纯文本提示（无图标）。</summary>
+   /// <summary>显示纯文本提示（无图标；扩展圈通用操作名等）。</summary>
     private void ShowHubHintText(string text)
     {
+        if (_ctx3D is not null)
+        {
+            if (_cfg?.FullName3DPill ?? false)
+            {
+                Show3DPillHint(null, text);
+                return;
+            }
+        }
+        else
+        {
+            if (_cfg?.ShowFullNameHint ?? false)
+            {
+                ShowPillHint(null, text);
+                return;
+            }
+            // 2D 固定行为：未开启盘缘外铭牌时始终走光标旁轻量名称浮签
+            ShowCursorTip(null, text);
+            return;
+        }
+
+        SetupLegacyHubHintLayout();
+        HubIcon.Visibility = Visibility.Collapsed;
+        ShowLegacyHubHintCore(text);
+    }
+
+    private void SetupLegacyHubHintLayout()
+    {
+        HubBorder.Visibility = Visibility.Visible;
+        HubBorder.HorizontalAlignment = HorizontalAlignment.Center;
+        HubBorder.VerticalAlignment = VerticalAlignment.Center;
+        HubBorder.Margin = new Thickness(0);
+        HubBorder.CornerRadius = new CornerRadius(Math.Max(4, _hubR));
+        HubBorder.Padding = new Thickness(0);
+        HubBorder.BorderThickness = new Thickness(0);
+        HubBorder.Background = WpfBrushes.Transparent;
+        HubBorder.Effect = null;
         HubContent.Visibility = Visibility.Visible;
-        HubIcon.Visibility = Visibility.Collapsed;   // 纯文本模式，无图标
-        ShowHubHintCore(text);
+        HubContent.Orientation = Orientation.Vertical;
     }
 
    /// <summary>
-   /// Hub 提示文本公共逻辑：先无约束测自然宽度，超宽则缩字号（下限 8px），
-   /// 最后才设 MaxWidth（允许胶囊略宽于 hub 小圆）。
-   /// ★ 顺序必须如此：若先设 MaxWidth 再 Measure，DesiredSize 会被钳到 MaxWidth，
-   /// 「超宽」判断永不成立，缩字号成为死代码、长名称被省略号截断。
+   /// 盘缘外全名胶囊铭牌：水平排列「图标 + 完整动作名」，放在可见外圈之外的不可见扩展环带内
+   /// （不会遮挡任何扇区、hub 或图标）；垂直方向自动取鼠标所在半区的异侧，避免压在光标下。
+   /// 文字使用主题 WheelText（高对比），背景使用不透明的 WheelBackground + 细 Accent 描边。
    /// </summary>
-    private void ShowHubHintCore(string text)
+    private void ShowPillHint(ImageSource? iconSource, string text)
+    {
+        HideCursorTip();
+        HubBorder.Visibility = Visibility.Visible;
+        HubContent.Visibility = Visibility.Visible;
+        HubContent.Orientation = Orientation.Horizontal;
+        HubBorder.CornerRadius = new CornerRadius(14);
+        HubBorder.Padding = new Thickness(10, 4, 10, 4);
+        HubBorder.BorderThickness = new Thickness(1);
+        HubBorder.BorderBrush = RadialWheelDecorations.HexBrush(_theme.Accent, 0.55);
+        HubBorder.Background = RadialWheelDecorations.HexBrush(_theme.WheelBackground, 0.98);
+        HubBorder.Effect = _hubGlow ?? _sectorShadow;
+
+        if (iconSource is not null)
+        {
+            HubIcon.Source = iconSource;
+            HubIcon.Width = 18;
+            HubIcon.Height = 18;
+            HubIcon.Margin = new Thickness(0, 0, 6, 0);
+            HubIcon.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            HubIcon.Visibility = Visibility.Collapsed;
+        }
+
+        HubText.Text = text;
+        HubText.Foreground = _themedLabelBrush ?? WpfBrushes.White;
+        HubText.FontWeight = FontWeights.Medium;
+        HubText.TextAlignment = TextAlignment.Left;
+        HubText.FontSize = 12;
+        double maxTextW = Math.Max(210, _ringSize * 0.56);
+        HubText.MaxWidth = double.PositiveInfinity;
+        HubText.Measure(new WpfSize(double.PositiveInfinity, double.PositiveInfinity));
+        if (HubText.DesiredSize.Width > maxTextW)
+        {
+            double scale = maxTextW / HubText.DesiredSize.Width;
+            HubText.FontSize = Math.Max(10.5, HubText.FontSize * scale);
+            HubText.Measure(new WpfSize(double.PositiveInfinity, double.PositiveInfinity));
+        }
+        HubText.MaxWidth = maxTextW;
+
+        HubBorder.HorizontalAlignment = HorizontalAlignment.Left;
+        HubBorder.VerticalAlignment = VerticalAlignment.Top;
+        HubBorder.Margin = new Thickness(0);
+        HubBorder.Measure(new WpfSize(double.PositiveInfinity, double.PositiveInfinity));
+        double w = HubBorder.DesiredSize.Width;
+        double h = Math.Max(26, HubBorder.DesiredSize.Height);
+
+        bool above = _cursorY >= _centerY;
+        double gapFromRim = 12.0;
+        double centerY = above
+            ? (_centerY - _drawOuterR - gapFromRim - h / 2.0)
+            : (_centerY + _drawOuterR + gapFromRim + h / 2.0);
+        centerY = Clamp(centerY, h / 2.0 + 6, _canvasSize - h / 2.0 - 6);
+        double left = Clamp(_centerX - w / 2.0, 8, Math.Max(8, _canvasSize - w - 8));
+        HubBorder.Margin = new Thickness(left, centerY - h / 2.0, 0, 0);
+    }
+
+   /// <summary>旧版中心 hub 提示文本公共逻辑：超宽缩字号（下限 8px），最后才设 MaxWidth。</summary>
+    private void ShowLegacyHubHintCore(string text)
     {
         HubText.Text = text;
-        HubText.Foreground = _sectorHoverStroke;   // 主题强调色
-   // 每次从基准字号起算：此前在上一次（可能已被缩小的）字号上继续缩，悬停过一次长名称后
-   // 中心提示的字号就永久变小，之后所有短名称都按缩小后的字号显示。
+        HubText.Foreground = _sectorHoverStroke;
+        HubText.FontWeight = FontWeights.SemiBold;
+        HubText.TextAlignment = TextAlignment.Center;
         HubText.FontSize = _hubBaseFontSize;
-        double maxTextW = _hubR * 2.6;   // 胶囊可略超出 hub 小圆（约 8 个汉字宽度）
+        double maxTextW = _hubR * 1.9;   // 收在 hub 圆内（约 3~4 个汉字短名），不再撑出圆形外的矩形底块
         HubText.MaxWidth = double.PositiveInfinity;
         HubText.Measure(new WpfSize(double.PositiveInfinity, double.PositiveInfinity));
         if (HubText.DesiredSize.Width > maxTextW && HubText.FontSize > 8)
@@ -1714,12 +2689,62 @@ public partial class RadialMenuWindow : Window
             HubText.Measure(new WpfSize(double.PositiveInfinity, double.PositiveInfinity));
         }
         HubText.MaxWidth = maxTextW;
-        HubBorder.Background = RadialWheelDecorations.HexBrush(_theme.WheelBackground, 0.95);
+        HubBorder.Background = WpfBrushes.Transparent;
+    }
+
+   /// <summary>
+   /// 3D 立体全名铭牌：复用 AddFloatingNamePill（立体厚边+磨砂面+可选图标），固定在主轮盘正下方外侧，
+   /// 不遮挡任何扇区/Hub，也不追逐光标；TiltedHolo 跟随视差矩阵变换后的近端盘缘定位。
+   /// </summary>
+    private void Show3DPillHint(ImageSource? iconSource, string text)
+    {
+        HideCursorTip();
+        if (_ctx3D is null || string.IsNullOrEmpty(text))
+        {
+            HideHubHint();
+            return;
+        }
+        HubContent.Visibility = Visibility.Collapsed;
+        HubBorder.Visibility = Visibility.Collapsed;
+
+        if (_active3DNamePill is not null)
+        {
+            RingCanvas.Children.Remove(_active3DNamePill);
+            _active3DNamePill = null;
+        }
+
+        double sc = _ctx3D.Palette.SizeScale;
+        double x = _ctx3D.CenterX;
+        double y;
+        if (_ctx3D.Style == Radial3DStyle.TiltedHolo)
+        {
+            var nearRim = _ctx3D.HoloCamera.Project(0, _drawOuterR + 10 * sc, 0);
+            var screenPt = TransformHoloPoint(new Point(nearRim.X, nearRim.Y));
+            x = screenPt.X;
+            y = screenPt.Y + 44 * sc;
+        }
+        else
+        {
+            y = _ctx3D.CenterY + _drawOuterR + 50 * sc;
+        }
+
+        double cr = _ctx3D.Style == Radial3DStyle.MachinedDeck ? 13.0 : 7.0;
+        int before = RingCanvas.Children.Count;
+        Radial3DWheelRenderer.AddFloatingNamePill(RingCanvas, x, y, text, _ctx3D.Palette, cr, _canvasSize, iconSource);
+        if (RingCanvas.Children.Count > before)
+            _active3DNamePill = RingCanvas.Children[RingCanvas.Children.Count - 1];
     }
 
     private void HideHubHint()
     {
+        HideCursorTip();
+        if (_active3DNamePill is not null)
+        {
+            RingCanvas.Children.Remove(_active3DNamePill);
+            _active3DNamePill = null;
+        }
         HubContent.Visibility = Visibility.Collapsed;
+        HubBorder.Visibility = Visibility.Collapsed;
         HubBorder.Background = WpfBrushes.Transparent;
     }
 
@@ -1767,32 +2792,7 @@ public partial class RadialMenuWindow : Window
         UpdateHoloParallaxTarget(canvasPos);
 
    // 子菜单打开时优先命中子项；未命中且仍在子菜单区域/父扇区内则保持展开
-        if (_subMenuOpen)
-        {
-            int subHit = HitSubItem(canvasPos);
-            if (subHit >= 0)
-            {
-                SetSubHover(subHit);
-                DrawSubIndicatorLine();
-                return;
-            }
-
-            SetSubHover(-1);
-            if (Distance(canvasPos, _subCenterX, _subCenterY) <= _subOuterR)
-            {
-                DrawSubIndicatorLine();
-                return;
-            }
-
-            if (TryHitMainSlot(canvasPos, out var pr, out var pi, out _) &&
-                _subParent is { } parent && pr == parent.Ring && pi == parent.Index)
-            {
-                DrawSubIndicatorLine();
-                return;
-            }
-
-            CloseSubMenu();
-        }
+        if (_subMenuOpen && HandleOpenSubMenuPointer(canvasPos)) return;
 
    // ★ 中心 hub 区域：清除高亮与选择，松手仅关闭轮盘不触发动作
         if (_ctx3D is { Style: Radial3DStyle.TiltedHolo })

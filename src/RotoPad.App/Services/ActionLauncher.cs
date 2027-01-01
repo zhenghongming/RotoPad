@@ -541,17 +541,24 @@ public class ActionLauncher : IActionLauncher
     private async Task RunScriptAsync(string name, SimpleActionDef d, CancellationToken ct)
     {
         string? cmdTempFile = null;
-        ProcessStartInfo psi = (d.Engine?.ToLowerInvariant() ?? string.Empty) switch
+        ProcessStartInfo psi;
+        if (string.Equals(d.Engine, "python", StringComparison.OrdinalIgnoreCase))
         {
+            // 解释器选择与 Store 别名可用性验证统一由 ScriptArgs 完成，不可用时直接抛友好中文提示。
+            psi = await ScriptArgs.BuildPythonStartInfoAsync(d.Script, ct: ct);
+        }
+        else
+        {
+            psi = (d.Engine?.ToLowerInvariant() ?? string.Empty) switch
+            {
    // cmd：单行走 BuildCmdArgs（以引号开头的脚本会被 cmd /c 剥掉首尾引号，详见 ScriptArgs 注释）；
    // 多行走临时 .bat（cmd /c 只执行命令串第一行，后续行被静默丢弃，详见 BuildCmdStartInfo 注释）。
-            "cmd" => ScriptArgs.BuildCmdStartInfo(d.Script, out cmdTempFile),
-   // python：内联脚本经 -c 执行；直接把脚本当参数会被当成文件路径（详见 ScriptArgs 注释）
-            "python" => ScriptArgs.BuildPythonStartInfo(d.Script),
+                "cmd" => ScriptArgs.BuildCmdStartInfo(d.Script, out cmdTempFile),
    // 改用 -EncodedCommand，避免脚本里的双引号被命令行解析器吃掉
    //（详见 RotoPad.Core.Scripting.ScriptArgs 的注释）。
-            _ => new ProcessStartInfo("powershell.exe", ScriptArgs.BuildPowerShellArgs(d.Script))
-        };
+                _ => new ProcessStartInfo("powershell.exe", ScriptArgs.BuildPowerShellArgs(d.Script))
+            };
+        }
 
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;

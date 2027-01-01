@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+        xmlns:controls="clr-namespace:RotoPad.App.Controls"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="分组与动作管理" Width="1120" Height="820"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
@@ -546,14 +547,20 @@
                             <!-- 扩展模式入口热键已移到「设置 → 常规」（与轮盘菜单无关，避免误解）；
                                  这里不再提供该设置。动作位置键在动作页面板中右键动作 →「设置位置键…」。 -->
 
-                            <!-- 尺寸 + 超时合并为一行（轮盘尺寸 [480]  超时取消(ms) [20000]） -->
+                            <!-- 尺寸、超时各占一行（左侧选项卡区域较窄，合并一行会把「超时取消」输入框截断） -->
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <TextBlock Text="轮盘尺寸" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                <TextBox x:Name="RadialSizeText" Width="44" Height="22" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"/>
-                                <TextBlock Text="超时取消(ms)" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center" Margin="10,0,4,0"/>
-                                <TextBox x:Name="RadialTimeoutText" Width="60" Height="22" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"/>
+                                <TextBlock Text="轮盘尺寸" Width="70" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"/>
+                                <controls:NumericUpDown x:Name="RadialSizeInput" Width="120" Height="24" FontSize="{DynamicResource FontCaption}"
+                                         HorizontalAlignment="Left" Minimum="300" Maximum="1200" Step="20" Kind="PositiveInteger"
+                                         ToolTip="300–1200，步进 20，默认 480；超过当前屏幕可容纳尺寸时运行时会自动缩小"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="超时取消(ms)" Width="70" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"/>
+                                <controls:NumericUpDown x:Name="RadialTimeoutInput" Width="120" Height="24" FontSize="{DynamicResource FontCaption}"
+                                         HorizontalAlignment="Left" Minimum="1" Maximum="100000" Step="500" Kind="PositiveInteger"
+                                         ToolTip="1–100000（毫秒），步进 500，默认 20000"/>
                             </StackPanel>
 
                             <CheckBox x:Name="RadialOuter16Check" Content="外圈显示更多动作" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,4"
@@ -584,7 +591,7 @@
                                 </CheckBox.ToolTip>
                             </CheckBox>
                             <CheckBox x:Name="RadialHideLabelCheck" Content="有图标时隐藏文字" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,4"
-                                      ToolTip="动作有图标时扇区不再显示名称文字（鼠标移上/选中时中心 hub 仍显示名称）"/>
+                                      ToolTip="动作有图标时扇区不再显示名称文字（鼠标移上/选中时仍会显示名称：2D 走光标旁浮签或盘缘铭牌，3D 走盘下铭牌或中心 hub）"/>
                             <CheckBox x:Name="RadialConstrainCheck" Content="限定在屏幕范围内" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,4"
                                       ToolTip="轮盘中心被屏幕边界夹紧，确保轮盘本体不超出当前显示器的可用工作区（不覆盖任务栏）"/>
                             <CheckBox x:Name="RadialAutoMoveCheck" Content="边缘触发自动移指针到中心" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,8">
@@ -617,10 +624,12 @@
                             <TextBlock Text="触发鼠标键" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
                             <ComboBox x:Name="GestureTriggerCombo" Width="180" Height="24" Margin="0,0,0,6" VerticalContentAlignment="Center" FontSize="{DynamicResource FontCaption}"/>
                             <TextBlock Text="方向容差(度，1-44)" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
-                            <TextBox x:Name="GestureToleranceText" Width="70" Height="22" VerticalContentAlignment="Center" Margin="0,0,0,6" FontSize="{DynamicResource FontCaption}"
-                                     ToolTip="轨迹与 8 个方向轴的允许偏差，默认 30，越小越严格。相邻两个方向相隔 45°，容差到 45 及以上方向就无法区分了。"/>
+                            <controls:NumericUpDown x:Name="GestureToleranceInput" Width="96" Height="24" Margin="0,0,0,6" FontSize="{DynamicResource FontCaption}"
+                                     Minimum="1" Maximum="44" Step="1" Kind="PositiveInteger"
+                                     ToolTip="1–44，步进 1。轨迹与 8 个方向轴的允许偏差，默认 30，越小越严格。相邻两个方向相隔 45°，容差到 45 及以上方向就无法区分了。"/>
                             <TextBlock Text="最小移动(像素)" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
-                            <TextBox x:Name="GestureMoveText" Width="70" Height="22" VerticalContentAlignment="Center" Margin="0,0,0,6" FontSize="{DynamicResource FontCaption}"/>
+                            <controls:NumericUpDown x:Name="GestureMoveInput" Width="96" Height="24" Margin="0,0,0,6" FontSize="{DynamicResource FontCaption}"
+                                     Minimum="2" Step="1" Kind="PositiveInteger" ToolTip="正整数（像素），步进 1，默认 14，最小 2"/>
                             <Button Content="管理手势绑定…" Width="140" Height="26" Click="ManageGestureBindings_Click"
                                     Style="{StaticResource TinyButtonStyle}" FontSize="{DynamicResource FontCaption}" Margin="0,0,0,6"/>
                             <TextBlock Text="按住触发键拖动绘制方向轨迹（上/下/左/右/对角线），松开按轨迹匹配并执行动作。" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
@@ -660,14 +669,14 @@
                                   ToolTip="配色、圆角扇形、间隙、投影、外圈装饰与辉光由主题统一驱动"/>
 
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                            <TextBlock Text="3D 立体样式" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                            <TextBlock Text="展示风格" FontSize="{DynamicResource FontCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
                                        VerticalAlignment="Center"/>
                             <Border Style="{StaticResource HintIconStyle}" Margin="5,0,0,0" VerticalAlignment="Center"
                                     ToolTipService.InitialShowDelay="200" ToolTipService.ShowDuration="30000">
                                 <Border.ToolTip>
                                     <ToolTip MaxWidth="340" Padding="10,8">
                                         <TextBlock FontSize="{DynamicResource FontCaption}" LineHeight="17" TextWrapping="Wrap"
-                                                   Text="为弹出轮盘与动作子项选择 3D 立体展示风格（单选，切换后左侧预览即时刷新；配色均跟随上方轮盘风格）：&#10;· 精密阶梯机械盘：正圆金属实体厚壁 + 圈层 Z 轴阶梯 + 悬停上浮扫光 + 7 颗圆柱立体子键簇。&#10;· 实体键帽转盘：外凸 CNC 表圈 + 铣槽实体键帽 + 预压下沉点亮主题强调色微灯 + 滑出托盘方圆键柱。&#10;· 微倾透视全息转盘：26° 真 3D 透视悬浮玻璃盘 + 法线拔高 + 主盘上空 3D 晶体子翼与垂直光柱。&#10;· 经典平面：关闭 3D 立体效果，保持原有 2D 轮盘。"/>
+                                                   Text="为弹出轮盘与动作子项选择展示风格（单选，切换后左侧预览即时刷新；配色均跟随上方轮盘风格）：&#10;· 经典平面（默认）：关闭 3D 立体效果，保持原有 2D 轮盘。&#10;· 精密阶梯机械盘：正圆金属实体厚壁 + 圈层 Z 轴阶梯 + 悬停上浮扫光 + 7 颗圆柱立体子键簇。&#10;· 实体键帽转盘：外凸 CNC 表圈 + 铣槽实体键帽 + 预压下沉点亮主题强调色微灯 + 滑出托盘方圆键柱。&#10;· 微倾透视全息转盘：26° 真 3D 透视悬浮玻璃盘 + 法线拔高 + 主盘上空 3D 晶体子翼与垂直光柱。"/>
                                     </ToolTip>
                                 </Border.ToolTip>
                                 <TextBlock Text="?" FontSize="{DynamicResource FontCaption}" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}"
@@ -676,7 +685,7 @@
                         </StackPanel>
                         <ComboBox x:Name="Wheel3DStyleCombo" Height="24" Margin="0,0,0,6"
                                   FontSize="{DynamicResource FontCaption}" VerticalContentAlignment="Center"
-                                  ToolTip="单选切换轮盘菜单与动作子项的 3D 立体展示样式"/>
+                                  ToolTip="单选切换轮盘菜单与动作子项的展示风格（经典平面 / 3D 立体样式）"/>
 
                         <CheckBox x:Name="RadialHoloParallaxCheck" Margin="0,0,0,6"
                                   Visibility="Collapsed"
@@ -690,6 +699,44 @@
                             <TextBlock Text="启用鼠标视差微倾（随光标微倾）" FontSize="{DynamicResource FontCaption}" Foreground="{DynamicResource TextSecondaryBrush}"
                                        TextWrapping="Wrap"/>
                         </CheckBox>
+
+                        <!-- 2D（经典平面）专属视觉选项：3D 模式下收起，避免面板冗长 -->
+                        <StackPanel x:Name="Flat2DVisualPanel" Visibility="Collapsed">
+                            <CheckBox x:Name="RadialCleanVisualCheck" Margin="0,0,0,5"
+                                      ToolTip="开启后：无动作的槽位退为暗一档的凹槽底（浅主题为微灰蓝槽底）且无投影，有动作的扇区以亮色薄板浮出；取消勾选则恢复旧版满格描边与逐格投影">
+                                <TextBlock Text="空槽退底与整盘轻阴影" FontSize="{DynamicResource FontCaption}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <CheckBox x:Name="RadialIconTileCheck" Margin="0,0,0,5"
+                                      ToolTip="有图标的槽位在图标下垫一层主题色圆角薄底板，统一不同软件图标的视觉大小与色差">
+                                <TextBlock Text="图标统一圆角底座" FontSize="{DynamicResource FontCaption}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <CheckBox x:Name="RadialFullNameHintCheck" Margin="0,0,0,5"
+                                      ToolTip="默认关闭。开启后：悬停任意动作时在轮盘外缘的透明环带弹出「图标+完整名称」胶囊铭牌（位于鼠标异侧，不遮挡扇区），同时 16/24 格密圈不画旋转截断小字；关闭则保留密圈文字，未显示在盘面上的名称改由光标旁轻量名称浮签提示。">
+                                <TextBlock Text="盘缘外显示全名胶囊铭牌" FontSize="{DynamicResource FontCaption}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <CheckBox x:Name="RadialAnimCheck" Margin="0,0,0,8"
+                                      ToolTip="开启悬停高亮淡入与图标微放大、子菜单弹入；关闭则即时硬切（最跟手）。呼出轮盘始终直接全不透明显示（不做淡入，避免闪一下）。">
+                                <TextBlock Text="开启轮盘过渡动效" FontSize="{DynamicResource FontCaption}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                        </StackPanel>
+
+                        <!-- 3D 立体样式专属视觉选项：任意 3D 样式下显示，经典平面时收起 -->
+                        <StackPanel x:Name="Style3DVisualPanel" Visibility="Collapsed">
+                            <CheckBox x:Name="RadialCleanEmpty3DCheck" Margin="0,0,0,5"
+                                      ToolTip="机械盘空槽沉到槽底并去斜角高光/裙边/投影；实体键帽空槽画成深色铣槽孔（去键裙与空槽灯珠）；全息空棱柱降低高度并弱化描边。取消勾选恢复旧版满格立体键块。">
+                                <TextBlock Text="3D 空槽做成未装键浅槽" FontSize="{DynamicResource FontCaption}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <CheckBox x:Name="RadialFullName3DPillCheck" Margin="0,0,0,8"
+                                      ToolTip="悬停任意动作在主轮盘正下方弹出「图标+完整名称」立体铭牌（固定位置不遮扇区），同时 16/24 格密圈省略斜排小字让图标居中（左侧编辑预览仍保留文字便于编辑）。默认不勾选时保留外层密圈文字，盘面长名称被截断时悬停改用光标旁轻量名称浮签补全。">
+                                <TextBlock Text="盘下立体全名铭牌与精简密圈小字" FontSize="{DynamicResource FontCaption}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                        </StackPanel>
 
                         <Separator Margin="0,2,0,6"/>
 

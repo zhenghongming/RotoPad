@@ -199,6 +199,7 @@ internal sealed class CustomFormWindow : Window
             case "number":
             {
                 var nb = new TextBox { Text = f.Default };
+                NumericInput.SetKind(nb, NumericInputKind.Decimal); // 数字字段：只允许数字（可带负号/小数点）
                 return (nb, () => nb.Text);
             }
             case "password":

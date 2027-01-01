@@ -266,7 +266,7 @@ public partial class App
         }
 
         _radialTimeoutTimer.Interval = TimeSpan.FromMilliseconds(
-            _config.Radial.TimeoutMs > 0 ? _config.Radial.TimeoutMs : 3000);
+            RadialMenuConfig.ClampTimeoutMs(_config.Radial.TimeoutMs, fallbackMs: 3000));
         _radialTimeoutTimer.Stop();
         _radialTimeoutTimer.Start();
     }
@@ -355,6 +355,29 @@ public partial class App
     }
 
    /// <summary>
+   /// 按触发点所在显示器的实际工作区（物理像素→DIP）计算可完整容纳轮盘的最大逻辑尺寸（DIP）。
+   /// 轮盘外沿取 _extOuterR（含不可见扩展圈命中区）+ 6px 余量；超出屏幕时 SetRings 会按此上限缩小。
+   /// </summary>
+    private double ComputeMaxRadialRingSizeForPoint(int physicalX, int physicalY)
+    {
+        try
+        {
+            var pt = new NativeMethods.POINT { x = physicalX, y = physicalY };
+            var (sx, sy) = NativeMethods.GetScaleForPoint(pt);
+            if (sx <= 0) sx = 1;
+            if (sy <= 0) sy = 1;
+            var wa = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(physicalX, physicalY)).WorkingArea;
+            return RadialMenuConfig.ComputeMaxRingSizeForScreen(
+                wa.Width / sx, wa.Height / sy, _config.Radial.ThirdRingEnabled);
+        }
+        catch
+        {
+            // 显示器信息不可用时退回硬上限，不因取屏幕信息失败影响呼出轮盘
+            return RadialMenuConfig.MaxRingSize;
+        }
+    }
+
+   /// <summary>
    /// 构建三圈槽数据并在指定中心弹出轮盘。
    /// gestureControlled=true 表示由全局钩子驱动（松开即触发，不响应悬停/点击）；
    /// false 表示由热键/面板菜单触发（指针悬停/点击/数字键选择）。
@@ -369,8 +392,10 @@ public partial class App
         radial.TargetWindow = _lastForegroundHwnd;   // 扩展圈通用操作（前进/后退）快捷键投递目标
 
         var slots = GetRadialSlots();
+   // 按触发点所在显示器的工作区与 DPI 计算可完整容纳的最大轮盘尺寸（多屏/高缩放/小屏时自动缩小，避免被屏幕边缘截断）
+        double maxRingForScreen = ComputeMaxRadialRingSizeForPoint(centerPoint.X, centerPoint.Y);
    // 此时窗口仍在屏幕外的待机位置（或首次冷创建）：重建新内容不会在可见区域闪现旧残影
-        radial.SetRings(slots, _config.Radial, showLabels: true, gestureControlled);
+        radial.SetRings(slots, _config.Radial, showLabels: true, gestureControlled, maxRingForScreen);
         radial.ApplyTheme(PanelStyles.Resolve(_config.PanelStyle));
         radial.PositionNearPoint(centerPoint.X, centerPoint.Y);
 
@@ -381,6 +406,7 @@ public partial class App
         }
 
         radial.UpdateLayout();
+        radial.PlayOpenAnimation();
         _radialOpen = true;
         UpdateOverlayKeyboardHook();
 

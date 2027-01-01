@@ -15,6 +15,7 @@ public static class ConfigDraftTests
     public static void Run()
     {
         System.Console.WriteLine("分组管理: 轮盘/手势草稿拷贝与提交");
+        TestDefaultOptionValues();
         TestRadialCloneIsolation();
         TestRadialCopyFromCommit();
         TestGestureCloneAndCommit();
@@ -57,6 +58,22 @@ public static class ConfigDraftTests
             UpdateVersion.IsNewer(UpdateVersion.Normalize("0.2.0-beta.1+abc123"), "0.2.0"));
         EngineSmokeTests.Assert("版本：四段版本可解析", UpdateVersion.TryParse("0.1.0.5", out var v4, out _) && v4.Revision == 5);
         EngineSmokeTests.Assert("版本：空值拒绝", !UpdateVersion.TryParse("", out _, out _));
+    }
+
+    private static void TestDefaultOptionValues()
+    {
+        var app = new AppConfig();
+        EngineSmokeTests.Assert("常规配置默认：单击 Ctrl 激活面板不勾选", !app.CtrlActivatePanel);
+        EngineSmokeTests.Assert("轮盘配置默认：有图标时隐藏文字不勾选", !app.Radial.HideLabelIfIcon);
+
+        // 旧 config.json 缺少这两个字段时按新默认（关）取值；显式 true 仍被尊重
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<AppConfig>("{\"Radial\":{\"RingSize\":480}}")!;
+        EngineSmokeTests.Assert("旧 JSON 缺字段默认不勾选（Ctrl 激活面板 / 有图标隐藏文字）",
+            !legacy.CtrlActivatePanel && !legacy.Radial.HideLabelIfIcon);
+        var explicitOn = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(
+            "{\"CtrlActivatePanel\":true,\"Radial\":{\"HideLabelIfIcon\":true}}")!;
+        EngineSmokeTests.Assert("显式开启 Ctrl 激活面板 / 有图标隐藏文字的配置仍被尊重",
+            explicitOn.CtrlActivatePanel && explicitOn.Radial.HideLabelIfIcon);
     }
 
     private static void TestRadialCloneIsolation()

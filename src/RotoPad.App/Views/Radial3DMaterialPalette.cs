@@ -27,6 +27,8 @@ public sealed class Radial3DPalette
     public required Brush TextHover { get; init; }
     public required Brush IconNormal { get; init; }
     public required Brush IconHover { get; init; }
+   // 图标底部柔和暗色圆座：让放大的 3D 图标在键面上有轻微内凹承托、提升对比
+    public Brush IconSeat { get; init; } = Brushes.Transparent;
     public required Brush BadgeBg { get; init; }
     public required Brush BadgeText { get; init; }
     public required Brush IndicatorBrush { get; init; }
@@ -43,6 +45,8 @@ public sealed class Radial3DPalette
     public Brush MachinedOuter { get; init; } = Brushes.Transparent;
     public Brush MachinedThird { get; init; } = Brushes.Transparent;
     public Brush MachinedEmpty { get; init; } = Brushes.Transparent;
+    public Brush MachinedWell { get; init; } = Brushes.Transparent;
+    public Brush MachinedWellStroke { get; init; } = Brushes.Transparent;
     public Brush MachinedHover { get; init; } = Brushes.Transparent;
     public Brush MachinedSectorWall { get; init; } = Brushes.Transparent;
     public Brush MachinedSectorWallEdge { get; init; } = Brushes.Transparent;
@@ -66,6 +70,8 @@ public sealed class Radial3DPalette
     public Brush HardwareFootEdge { get; init; } = Brushes.Transparent;
     public Brush HardwareBezel { get; init; } = Brushes.Transparent;
     public Brush HardwareTrough { get; init; } = Brushes.Transparent;
+    public Brush HardwareWell { get; init; } = Brushes.Transparent;
+    public Brush HardwareWellStroke { get; init; } = Brushes.Transparent;
     public Brush HardwareTroughInner { get; init; } = Brushes.Transparent;
     public Brush HardwareKeyInner { get; init; } = Brushes.Transparent;
     public Brush HardwareKeyOuter { get; init; } = Brushes.Transparent;
@@ -195,16 +201,21 @@ public sealed class Radial3DPalette
             Mix(bg, bgEnd, 0.52),
             bgEnd);
 
-        var inner = MakeLinear(0.15, 0.10, 0.85, 0.90, Mix(bg, Colors.White, isDark ? 0.12 : 0.65), Mix(bg, bgEnd, 0.25));
-        var outer = MakeLinear(0.15, 0.10, 0.85, 0.90, bg, Mix(bg, bgEnd, 0.65));
+        var inner = MakeLinear(0.15, 0.10, 0.85, 0.90,
+            Mix(bg, Colors.White, isDark ? 0.20 : 0.70), Mix(bg, bgEnd, isDark ? 0.22 : 0.25));
+        var outer = MakeLinear(0.15, 0.10, 0.85, 0.90,
+            Mix(bg, Colors.White, isDark ? 0.08 : 0.18), Mix(bg, bgEnd, isDark ? 0.48 : 0.65));
         var third = MakeLinear(0.15, 0.10, 0.85, 0.90, Mix(bg, bgEnd, 0.48), bgEnd);
         var empty = MakeLinear(0.15, 0.10, 0.85, 0.90, Mix(bgEnd, bg, 0.35), Shift(bgEnd, isDark ? -6 : 4));
-        var hoverG = MakeLinear(0.12, 0.08, 0.88, 0.92, Mix(hov, Colors.White, 0.22), hovEnd);
+   // 悬停高亮保留金属键面材质（原材质混入强调色）+ 强调描边/扫光，不再整面铺成高亮青
+        var machinedHoverHi = Mix(Mix(bg, Colors.White, isDark ? 0.24 : 0.72), hov, isDark ? 0.36 : 0.26);
+        var machinedHoverLo = Mix(Mix(bg, bgEnd, 0.42), hovEnd, isDark ? 0.48 : 0.34);
+        var hoverG = MakeLinear(0.12, 0.08, 0.88, 0.92, machinedHoverHi, machinedHoverLo);
 
         var bevel = MakeLinear(0.12, 0.08, 0.88, 0.92,
-            WithAlpha(Colors.White, isDark ? (byte)0x68 : (byte)0xEA),
+            WithAlpha(Colors.White, isDark ? (byte)0x84 : (byte)0xEE),
             Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF),
-            WithAlpha(Colors.Black, isDark ? (byte)0xB4 : (byte)0x66));
+            WithAlpha(Colors.Black, isDark ? (byte)0xC4 : (byte)0x72));
 
         var sheen = MakeLinear(0, 0, 1, 1,
             Color.FromArgb(0x6E, 0xFF, 0xFF, 0xFF),
@@ -236,6 +247,7 @@ public sealed class Radial3DPalette
             TextHover = textHov,
             IconNormal = textNorm,
             IconHover = textHov,
+            IconSeat = FreezeBrush(isDark ? Color.FromArgb(0x44, 0x00, 0x00, 0x00) : Color.FromArgb(0x24, 0x00, 0x00, 0x00)),
             BadgeBg = badgeBg,
             BadgeText = badgeTxt,
             IndicatorBrush = indicator,
@@ -251,12 +263,17 @@ public sealed class Radial3DPalette
             MachinedOuter = outer,
             MachinedThird = third,
             MachinedEmpty = empty,
+   // 未装键凹槽底：上沿更深（内阴影）、下沿略亮，整体明显暗于已装键顶面，沉在底盘上
+            MachinedWell = MakeLinear(0.15, 0.10, 0.85, 0.90,
+                isDark ? Mix(bgEnd, Colors.Black, 0.62) : Shift(Mix(bgEnd, bg, 0.30), -34),
+                isDark ? Mix(bgEnd, Colors.Black, 0.46) : Shift(Mix(bgEnd, bg, 0.30), -18)),
+            MachinedWellStroke = FreezeBrush(WithAlpha(Parse(t.WheelBorder), isDark ? (byte)0x36 : (byte)0x60)),
             MachinedHover = hoverG,
             MachinedSectorWall = FreezeBrush(Shift(bgEnd, isDark ? -12 : -46)),
             MachinedSectorWallEdge = FreezeBrush(Shift(bgEnd, isDark ? -24 : -64)),
             MachinedBevel = bevel,
             MachinedBevelHover = FreezeBrush(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF)),
-            MachinedStroke = FreezeBrush(WithAlpha(Mix(Parse(t.WheelBorder), accent, 0.35), isDark ? (byte)0x78 : (byte)0x92)),
+            MachinedStroke = FreezeBrush(WithAlpha(Mix(Parse(t.WheelBorder), accent, 0.35), isDark ? (byte)0x8A : (byte)0xA0)),
             MachinedStrokeHover = FreezeBrush(Mix(accent, Colors.White, 0.48)),
             MachinedStrokeEmpty = FreezeBrush(WithAlpha(Parse(t.WheelBorder), isDark ? (byte)0x38 : (byte)0x55)),
             MachinedSheen = sheen,
@@ -292,21 +309,22 @@ public sealed class Radial3DPalette
    // 机身/键帽/微灯全部跟随当前轮盘风格派生：深色主题→同色系深色金属；浅色主题→同色系浅色金属
         Color bezelHi = isDark ? Mix(bg, Colors.White, 0.22) : Mix(bg, Colors.White, 0.45);
         Color bezelLo = isDark ? Mix(bgEnd, bg, 0.35) : Shift(Mix(bgEnd, accent, 0.28), -14);
-        Color trough = isDark ? Mix(bgEnd, Colors.Black, 0.30) : Shift(Mix(bgEnd, accent, 0.30), -46);
-        Color troughInner = isDark ? Mix(bgEnd, Colors.Black, 0.50) : Shift(Mix(bgEnd, accent, 0.36), -66);
-        Color keyInnerHi = isDark ? Mix(bg, Colors.White, 0.16) : Mix(bg, Colors.White, 0.45);
-        Color keyInnerLo = isDark ? Mix(bg, bgEnd, 0.34) : Mix(bg, bgEnd, 0.46);
-        Color keyOuterHi = isDark ? Mix(bg, bgEnd, 0.18) : Mix(bg, bgEnd, 0.30);
-        Color keyOuterLo = isDark ? Mix(bg, bgEnd, 0.56) : Mix(bg, bgEnd, 0.62);
-        Color skirt = isDark ? Shift(bgEnd, -6) : Shift(Mix(bgEnd, accent, 0.32), -40);
-        Color hovHi = Mix(hov, Colors.White, isDark ? 0.10 : 0.28);
-        Color hovLo = hovEnd;
+        Color trough = isDark ? Mix(bgEnd, Colors.Black, 0.46) : Shift(Mix(bgEnd, accent, 0.30), -52);
+        Color troughInner = isDark ? Mix(bgEnd, Colors.Black, 0.64) : Shift(Mix(bgEnd, accent, 0.36), -70);
+        Color keyInnerHi = isDark ? Mix(bg, Colors.White, 0.26) : Mix(bg, Colors.White, 0.55);
+        Color keyInnerLo = isDark ? Mix(bg, bgEnd, 0.26) : Mix(bg, bgEnd, 0.36);
+        Color keyOuterHi = isDark ? Mix(bg, Colors.White, 0.12) : Mix(bg, Colors.White, 0.35);
+        Color keyOuterLo = isDark ? Mix(bg, bgEnd, 0.42) : Mix(bg, bgEnd, 0.48);
+        Color skirt = isDark ? Shift(bgEnd, -26) : Shift(Mix(bgEnd, accent, 0.32), -52);
+   // 悬停保留键帽材质（键帽底色混入强调色）+ 强调描边/微灯光晕，不再整面高亮青
+        Color hovHi = Mix(keyOuterHi, hov, isDark ? 0.46 : 0.34);
+        Color hovLo = Mix(keyOuterLo, hovEnd, isDark ? 0.52 : 0.38);
         Color actHi = Mix(hov, accent, 0.55);
         Color actLo = Mix(hovEnd, accent, 0.35);
 
    // 微灯沿用当前主题强调色，悬停点亮与轮盘强调色一致
         var ledOn = FreezeBrush(accent);
-        var ledOff = FreezeBrush(isDark ? Mix(bg, Colors.White, 0.24) : Shift(Mix(bgEnd, accent, 0.36), -22));
+        var ledOff = FreezeBrush(isDark ? Mix(bg, Colors.White, 0.42) : Shift(Mix(bgEnd, accent, 0.36), -28));
 
         var wall = isDark
             ? MakeHoriz5(
@@ -337,11 +355,11 @@ public sealed class Radial3DPalette
                 Shift(Mix(bgEnd, accent, 0.42), -66));
 
         var bevelHi = FreezeBrush(isDark
-            ? Color.FromArgb(0x3E, 0xF5, 0xF8, 0xFF)
-            : Color.FromArgb(0xEA, 0xFF, 0xFF, 0xFF));
+            ? Color.FromArgb(0x68, 0xF5, 0xF8, 0xFF)
+            : Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF));
         var bevelLo = FreezeBrush(isDark
-            ? Color.FromArgb(0xB4, 0x00, 0x00, 0x00)
-            : WithAlpha(Shift(Mix(bgEnd, accent, 0.35), -70), 0x88));
+            ? Color.FromArgb(0xC2, 0x00, 0x00, 0x00)
+            : WithAlpha(Shift(Mix(bgEnd, accent, 0.35), -74), 0x92));
 
         var pillBg = FreezeBrush(isDark ? Mix(bgEnd, bg, 0.22) : Color.FromRgb(0xFC, 0xFE, 0xFF));
         var pillText = FreezeBrush(Parse(t.WheelText));
@@ -358,6 +376,7 @@ public sealed class Radial3DPalette
             TextHover = textHov,
             IconNormal = textNorm,
             IconHover = textHov,
+            IconSeat = FreezeBrush(isDark ? Color.FromArgb(0x48, 0x00, 0x00, 0x00) : Color.FromArgb(0x26, 0x00, 0x00, 0x00)),
             BadgeBg = badgeBg,
             BadgeText = badgeTxt,
             IndicatorBrush = indicator,
@@ -370,6 +389,9 @@ public sealed class Radial3DPalette
             HardwareFootEdge = FreezeBrush(isDark ? Mix(bgEnd, Colors.Black, 0.35) : Shift(Mix(bgEnd, accent, 0.40), -62)),
             HardwareBezel = MakeLinear(0.15, 0.10, 0.85, 0.90, bezelHi, bezelLo),
             HardwareTrough = FreezeBrush(trough),
+   // 未装键空槽底：暗主题用深色铣槽腔色；浅主题向白提亮但保留明显灰蓝凹槽，避免与白色键帽混在一起
+            HardwareWell = FreezeBrush(isDark ? trough : Mix(trough, Colors.White, 0.34)),
+            HardwareWellStroke = FreezeBrush(isDark ? troughInner : Mix(troughInner, Colors.White, 0.30)),
             HardwareTroughInner = FreezeBrush(troughInner),
             HardwareKeyInner = MakeLinear(0.12, 0.08, 0.88, 0.92, keyInnerHi, keyInnerLo),
             HardwareKeyOuter = MakeLinear(0.12, 0.08, 0.88, 0.92, keyOuterHi, keyOuterLo),
@@ -422,23 +444,24 @@ public sealed class Radial3DPalette
         Color cyan = isDark ? Mix(accent, Color.FromRgb(0x7C, 0xE8, 0xFF), 0.55) : Mix(accent, Color.FromRgb(0x16, 0x6E, 0x94), 0.45);
         Color amber = isDark ? Color.FromRgb(0xFF, 0xB4, 0x54) : Color.FromRgb(0xD9, 0x73, 0x16);
 
+   // 全息玻璃：压低底座与盘面不透明度，保留清晰玻璃边缘高光，底座不再像实心蓝灰块
         Color baseTop = isDark
-            ? WithAlpha(Mix(bgEnd, Color.FromRgb(0x10, 0x1A, 0x26), 0.55), 0xE6)
-            : WithAlpha(Mix(bg, Colors.White, 0.45), 0xE8);
+            ? WithAlpha(Mix(bgEnd, Color.FromRgb(0x10, 0x1A, 0x26), 0.55), 0xBC)
+            : WithAlpha(Mix(bg, Colors.White, 0.45), 0xCA);
         Color secInner = isDark
-            ? WithAlpha(Mix(bg, Color.FromRgb(0x1A, 0x2C, 0x3E), 0.55), 0xF0)
-            : WithAlpha(Mix(bg, Colors.White, 0.50), 0xF0);
+            ? WithAlpha(Mix(bg, Color.FromRgb(0x1A, 0x2C, 0x3E), 0.55), 0xDC)
+            : WithAlpha(Mix(bg, Colors.White, 0.50), 0xDC);
         Color secOuter = isDark
-            ? WithAlpha(Mix(bgEnd, bg, 0.45), 0xE4)
-            : WithAlpha(Mix(bg, bgEnd, 0.50), 0xE8);
+            ? WithAlpha(Mix(bgEnd, bg, 0.45), 0xCC)
+            : WithAlpha(Mix(bg, bgEnd, 0.50), 0xD0);
         Color secThird = isDark
-            ? WithAlpha(bgEnd, 0xDC)
-            : WithAlpha(bgEnd, 0xE4);
+            ? WithAlpha(bgEnd, 0xCA)
+            : WithAlpha(bgEnd, 0xD0);
         Color secEmpty = isDark
-            ? WithAlpha(Shift(bgEnd, -6), 0xB0)
-            : WithAlpha(Mix(bgEnd, Color.FromRgb(0xD8, 0xE2, 0xEA), 0.35), 0xC0);
+            ? WithAlpha(Shift(bgEnd, -10), 0x98)
+            : WithAlpha(Mix(bgEnd, Color.FromRgb(0xD8, 0xE2, 0xEA), 0.35), 0xA8);
 
-        Color hovTop = WithAlpha(Mix(hov, accent, 0.35), 0xF2);
+        Color hovTop = WithAlpha(Mix(hov, accent, 0.32), 0xEC);
         Color tileTop = isDark
             ? WithAlpha(Mix(bgEnd, Color.FromRgb(0x14, 0x2A, 0x3E), 0.60), 0xF4)
             : WithAlpha(Mix(bg, Colors.White, 0.65), 0xF5);
@@ -458,6 +481,7 @@ public sealed class Radial3DPalette
             TextHover = textHov,
             IconNormal = isDark ? FreezeBrush(Color.FromRgb(0xE2, 0xF8, 0xFF)) : FreezeBrush(Color.FromRgb(0x16, 0x3A, 0x4E)),
             IconHover = textHov,
+            IconSeat = FreezeBrush(isDark ? Color.FromArgb(0x44, 0x00, 0x00, 0x00) : Color.FromArgb(0x24, 0x00, 0x00, 0x00)),
             BadgeBg = badgeBg,
             BadgeText = badgeTxt,
             IndicatorBrush = FreezeBrush(cyan),
@@ -466,13 +490,13 @@ public sealed class Radial3DPalette
             PillText = pillText,
             PillThickBottom = FreezeBrush(isDark ? Color.FromRgb(0x04, 0x08, 0x0E) : Color.FromRgb(0x7B, 0x98, 0xAC)),
 
-            HoloDeskShadow = isDark ? Color.FromArgb(0x90, 0x00, 0x04, 0x0A) : Color.FromArgb(0x3C, 0x10, 0x2A, 0x3C),
+            HoloDeskShadow = isDark ? Color.FromArgb(0x62, 0x00, 0x04, 0x0A) : Color.FromArgb(0x2C, 0x10, 0x2A, 0x3C),
    // 底部光学微光环跟随当前轮盘主题强调色（不再硬编码棕琥珀，避免与浅色/冷色主题割裂）
             HoloCaustic = WithAlpha(Mix(accent, cyan, 0.45), isDark ? (byte)0x48 : (byte)0x38),
-            HoloBaseWallLit = WithAlpha(Mix(cyan, Colors.White, isDark ? 0.12 : 0.30), 0xB8),
-            HoloBaseWallDark = isDark ? Color.FromArgb(0xDE, 0x0A, 0x16, 0x22) : Color.FromArgb(0xD8, 0x5E, 0x86, 0x9E),
+            HoloBaseWallLit = WithAlpha(Mix(cyan, Colors.White, isDark ? 0.12 : 0.30), 0x78),
+            HoloBaseWallDark = isDark ? Color.FromArgb(0x9C, 0x0A, 0x16, 0x22) : Color.FromArgb(0xA2, 0x5E, 0x86, 0x9E),
             HoloBaseTop = baseTop,
-            HoloBaseStroke = WithAlpha(cyan, 0x66),
+            HoloBaseStroke = WithAlpha(cyan, 0x8C),
             HoloRingGuide = WithAlpha(cyan, 0x2A),
 
             HoloSectorTopInner = secInner,
@@ -485,7 +509,7 @@ public sealed class Radial3DPalette
             HoloSectorHoverWallLit = WithAlpha(Mix(cyan, Colors.White, 0.45), 0xEE),
             HoloSectorHoverWallDark = WithAlpha(Mix(hov, Colors.Black, 0.35), 0xE6),
             HoloSectorHoverStroke = Mix(cyan, Colors.White, 0.52),
-            HoloSectorStroke = WithAlpha(cyan, isDark ? (byte)0x64 : (byte)0x76),
+            HoloSectorStroke = WithAlpha(cyan, isDark ? (byte)0x78 : (byte)0x88),
             HoloSectorParentStroke = amber,
 
             HoloHubTop = isDark ? Color.FromArgb(0xF5, 0x10, 0x21, 0x31) : Color.FromArgb(0xF5, 0xF4, 0xFA, 0xFD),

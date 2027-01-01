@@ -2,7 +2,8 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib"
-                    xmlns:inf="clr-namespace:RotoPad.App.Infrastructure">
+                    xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+                    xmlns:controls="clr-namespace:RotoPad.App.Controls">
     <!--
         RotoPad 统一弹框控件样式。
         颜色全部通过 DynamicResource 引用 LightTheme / DarkTheme 的语义色板，切换主题即时刷新。
@@ -322,6 +323,112 @@
     </Style>
 
     <Style TargetType="TextBox" BasedOn="{StaticResource UiTextBoxStyle}"/>
+
+    <!-- ==================== 数字步进输入框（NumericUpDown：文本框 + − / + 步进按钮） ==================== -->
+    <!-- 步进按钮：透明底 + 圆角悬停态，Focusable=False 保证点击时不抢走文本框焦点（连续点按/键盘输入不中断） -->
+    <Style x:Key="NumericUpDownSpinButtonStyle" TargetType="RepeatButton">
+        <Setter Property="Width" Value="18"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Margin" Value="0,2,2,2"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSmall}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Delay" Value="420"/>
+        <Setter Property="Interval" Value="70"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                            CornerRadius="{DynamicResource RadiusXs}" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Margin="0,0,0,2"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHoverBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.28"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="UiNumericUpDownStyle" TargetType="{x:Type controls:NumericUpDown}">
+        <Setter Property="Background" Value="{DynamicResource BgSurfaceBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderStrongBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSmall}"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="MinWidth" Value="76"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type controls:NumericUpDown}">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{DynamicResource RadiusSm}" SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <!-- 内部文本框：去掉自带的边框/底色（外层边框统一负责悬停/聚焦高亮） -->
+                            <TextBox x:Name="PART_TextBox" Grid.Column="0"
+                                     Background="Transparent" BorderThickness="0"
+                                     Foreground="{TemplateBinding Foreground}"
+                                     FontSize="{TemplateBinding FontSize}"
+                                     Padding="7,0,0,0"
+                                     VerticalAlignment="Stretch"
+                                     VerticalContentAlignment="Center"
+                                     CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                     SelectionBrush="{DynamicResource AccentBrush}"
+                                     FocusVisualStyle="{x:Null}"/>
+                            <RepeatButton x:Name="PART_DownButton" Grid.Column="1"
+                                          Style="{StaticResource NumericUpDownSpinButtonStyle}"
+                                          Content="−" ClickMode="Press" ToolTip="减少"/>
+                            <RepeatButton x:Name="PART_UpButton" Grid.Column="2"
+                                          Style="{StaticResource NumericUpDownSpinButtonStyle}"
+                                          Content="+" ClickMode="Press" ToolTip="增加"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="{x:Type controls:NumericUpDown}" BasedOn="{StaticResource UiNumericUpDownStyle}"/>
 
     <!-- ==================== 下拉框 ==================== -->
     <Style x:Key="UiComboBoxStyle" TargetType="ComboBox">

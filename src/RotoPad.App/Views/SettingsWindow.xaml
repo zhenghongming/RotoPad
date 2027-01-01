@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+        xmlns:controls="clr-namespace:RotoPad.App.Controls"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="RotoPad 设置"
         Width="748" Height="600"
@@ -186,8 +187,10 @@
 
                         <TextBlock Text="中键呼出面板延迟（毫秒，按住时长）" FontWeight="Bold" Margin="0,0,0,4"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <TextBox Text="{Binding MiddleButtonHoldMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="120" VerticalContentAlignment="Center"/>
-                            <TextBlock Text="默认 200；范围 50–2000。短按仍作普通中键单击重放给前台窗口" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource FontCaption}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap"/>
+                            <controls:NumericUpDown Width="132" Minimum="50" Maximum="2000" Step="50" Kind="PositiveInteger"
+                                     Value="{Binding MiddleButtonHoldMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="50–2000 毫秒，步进 50，默认 200"/>
+                            <TextBlock Text="默认 200；范围 50–2000（步进 50）。短按仍作普通中键单击重放给前台窗口" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource FontCaption}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
 
                         <!-- 扩展模式（两段式热键）——原先放在「分组与动作管理 → 轮盘菜单」Tab 里，
@@ -478,8 +481,10 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="最大保留份数" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <TextBox Grid.Column="1" Text="{Binding MaxBackups, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="80" Height="24" VerticalContentAlignment="Center"/>
+                            <controls:NumericUpDown Grid.Column="1" Width="108" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                     Minimum="1" Maximum="2147483647" Step="1" Kind="PositiveInteger"
+                                     Value="{Binding MaxBackups, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="自动备份最多保留的份数（≥ 1 的整数，步进 1）"/>
                         </Grid>
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                             <Button Content="立即备份一次" Width="110" Height="28" Click="BackupNow_Click"/>

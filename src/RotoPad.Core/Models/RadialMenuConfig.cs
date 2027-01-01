@@ -62,14 +62,78 @@ public class RadialMenuConfig
    /// <summary>子动作槽位上限（最多 7 项）。</summary>
     public const int MaxSubActions = 7;
 
-   /// <summary>触发轮盘的鼠标键。None 表示不绑定鼠标键。</summary>
+    /// <summary>轮盘尺寸默认值（逻辑直径 DIP）。</summary>
+    public const double DefaultRingSize = 480;
+
+    /// <summary>轮盘尺寸下限（逻辑直径 DIP）。</summary>
+    public const double MinRingSize = 300;
+
+    /// <summary>轮盘尺寸上限（逻辑直径 DIP）；高分辨率屏幕最多也只能设到 1200。</summary>
+    public const double MaxRingSize = 1200;
+
+    /// <summary>超时取消默认值（毫秒）。</summary>
+    public const int DefaultTimeoutMs = 20000;
+
+    /// <summary>超时取消上限（毫秒）。</summary>
+    public const int MaxTimeoutMs = 100000;
+
+    /// <summary>触发轮盘的鼠标键。None 表示不绑定鼠标键。</summary>
     public RadialTriggerButton TriggerButton { get; set; } = RadialTriggerButton.Right;
 
-   /// <summary>轮盘尺寸（逻辑直径单位）。默认 480。</summary>
-    public double RingSize { get; set; } = 480;
+   /// <summary>轮盘尺寸（逻辑直径单位，DIP）。默认 480，范围 300–1200；运行时还会按触发点所在屏幕工作区进一步缩小。</summary>
+    public double RingSize { get; set; } = DefaultRingSize;
 
-   /// <summary>超时取消：触发后超过该毫秒数仍未选定则自动取消。默认 20000。</summary>
-    public int TimeoutMs { get; set; } = 20000;
+   /// <summary>超时取消：触发后超过该毫秒数仍未选定则自动取消。默认 20000，范围 1–100000。</summary>
+    public int TimeoutMs { get; set; } = DefaultTimeoutMs;
+
+   /// <summary>把轮盘尺寸钳制到 [MinRingSize, MaxRingSize] 并取整（非法值回退默认 480）。</summary>
+    public static double ClampRingSize(double size)
+        => !double.IsFinite(size)
+            ? DefaultRingSize
+            : Math.Clamp(Math.Round(size), MinRingSize, MaxRingSize);
+
+   /// <summary>把超时毫秒数钳制到 [1, MaxTimeoutMs]；≤0 时使用 <paramref name="fallbackMs"/>（默认 20000）。</summary>
+    public static int ClampTimeoutMs(int timeoutMs, int fallbackMs = DefaultTimeoutMs)
+        => timeoutMs <= 0
+            ? Math.Clamp(fallbackMs, 1, MaxTimeoutMs)
+            : Math.Min(timeoutMs, MaxTimeoutMs);
+
+   /// <summary>
+   /// 轮盘外沿半径相对 RingSize 的比例（含最外不可见扩展圈的 8 方向命中区）。
+   /// 与 RadialMenuWindow.SetRings 的半径分配保持一致：
+   /// _hubR=0.06s，maxActionR=0.43s，_ringW=(0.43-0.06)s/ringCount，
+   /// _extOuterR = _thirdOuterR + _ringW = 0.06s + (ringCount+1)*_ringW。
+   /// </summary>
+    public static double ExtOuterRadiusFactor(bool thirdRingEnabled)
+    {
+        int ringCount = thirdRingEnabled ? 3 : 2;
+        return 0.06 + (ringCount + 1) * (0.43 - 0.06) / ringCount;
+    }
+
+   /// <summary>
+   /// 按屏幕工作区（DIP）计算可完整容纳轮盘的最大 RingSize：
+   /// 2 × (ExtOuterRadiusFactor × RingSize + marginDip) ≤ min(工作区宽, 工作区高)，
+   /// 结果向下取整并钳制到 [MinRingSize, MaxRingSize]。
+   /// 例：1920×1080 屏幕工作区 1920×1040 DIP、开启第三圈时约 928（设 940 会略微超出上下边缘被截断）。
+   /// </summary>
+    public static double ComputeMaxRingSizeForScreen(
+        double workAreaWidthDip, double workAreaHeightDip, bool thirdRingEnabled, double marginDip = 6)
+    {
+        double half = Math.Min(workAreaWidthDip, workAreaHeightDip) / 2.0;
+        double factor = ExtOuterRadiusFactor(thirdRingEnabled);
+        if (!double.IsFinite(half) || !double.IsFinite(factor) || half <= 0 || factor <= 0)
+        {
+            return MaxRingSize;
+        }
+
+        double fit = (half - marginDip) / factor;
+        if (!double.IsFinite(fit) || fit <= 0)
+        {
+            return MinRingSize;
+        }
+
+        return Math.Clamp(Math.Floor(fit), MinRingSize, MaxRingSize);
+    }
 
    /// <summary>
    /// 外圈/第三圈动作数切换（界面「外圈显示更多动作」，默认勾选）：
@@ -85,8 +149,8 @@ public class RadialMenuConfig
    /// </summary>
     public bool ThirdRingEnabled { get; set; }
 
-   /// <summary>动作有图标时隐藏文字标签。默认开。</summary>
-    public bool HideLabelIfIcon { get; set; } = true;
+   /// <summary>动作有图标时隐藏文字标签。默认关。</summary>
+    public bool HideLabelIfIcon { get; set; } = false;
 
    /// <summary>显示限定在屏幕范围内：屏幕边缘触发时把轮盘中心向屏幕中心移动。默认开。</summary>
     public bool ConstrainToScreen { get; set; } = true;
@@ -120,19 +184,54 @@ public class RadialMenuConfig
     public double PanelOpacity { get; set; } = 0.92;
 
    /// <summary>
-   /// 轮盘 3D 立体展示样式（默认方向 A：精密阶梯机械盘；可选实体键帽 / 透视全息 / 经典平面）。
-   /// 旧配置缺少该字段时反序列化自动取默认值 <see cref="Radial3DStyle.MachinedDeck"/>。
+   /// 轮盘展示样式（默认经典平面 2D；可选精密阶梯机械盘 / 实体键帽转盘 / 微倾透视全息转盘）。
+   /// 旧配置缺少该字段时反序列化自动取默认值 <see cref="Radial3DStyle.Flat"/>。
    /// </summary>
-    public Radial3DStyle Wheel3DStyle { get; set; } = Radial3DStyle.MachinedDeck;
+    public Radial3DStyle Wheel3DStyle { get; set; } = Radial3DStyle.Flat;
 
    /// <summary>
-   /// 方向 B（微倾透视全息转盘）在指针模式下是否启用轻微的鼠标视差微倾（默认关闭以保证手势模式最跟手）。
+   /// 方向 B（微倾透视全息转盘）在指针模式下是否启用轻微的鼠标视差微倾（默认开启；关闭则保持固定倾角）。
    /// </summary>
-    public bool HoloParallaxTilt { get; set; }
+    public bool HoloParallaxTilt { get; set; } = true;
 
-   /// <summary>校验后的有效 3D 样式（非法枚举值自动回退默认方向 A）。</summary>
+   /// <summary>校验后的有效样式（非法枚举值自动回退默认经典平面 2D）。</summary>
     public Radial3DStyle Effective3DStyle
-        => Enum.IsDefined(Wheel3DStyle) ? Wheel3DStyle : Radial3DStyle.MachinedDeck;
+        => Enum.IsDefined(Wheel3DStyle) ? Wheel3DStyle : Radial3DStyle.Flat;
+
+   // ===== 2D（经典平面）视觉优化选项（旧 config.json 缺字段自动取新默认）=====
+   //   注：「跟随鼠标的轻量名称浮签」「子动作扇环贴合展开」已固定为默认行为，不再提供开关
+   //   （旧配置里的 FollowCursorHint / CompactSubMenu 字段读取时被忽略）。
+
+   /// <summary>空槽退底与轻量阴影：空槽退为暗一档凹槽底（无独立投影），有动作扇区保持亮色薄板。默认开。</summary>
+    public bool CleanEmptySlots { get; set; } = true;
+
+   /// <summary>图标统一底座：有图标的槽位在图标下垫一层主题色淡底圆角底板，收编第三方 exe 图标色差。默认关。</summary>
+    public bool UniformIconTile { get; set; } = false;
+
+   /// <summary>
+   /// 盘缘外全名胶囊铭牌：悬停动作（含子项）时在可见外圈之外的透明环带显示「图标+完整水平名称」，
+   /// 且 16/24 格密圈不再绘制 8.5px 旋转截断小字。默认关（未勾选时走跟随鼠标的轻量名称浮签）。
+   /// </summary>
+    public bool ShowFullNameHint { get; set; } = false;
+
+   /// <summary>2D 过渡动效：悬停高亮淡入 + 图标微放大、子菜单弹入。默认开（呼出不做淡入，直接全不透明显示）。</summary>
+    public bool WheelAnimationsEnabled { get; set; } = true;
+
+   // ===== 3D（机械盘 / 实体键帽 / 全息）视觉优化选项（旧 config.json 缺字段自动取新默认）=====
+   //   注：3D / 2D 子菜单展开时的「子簇外扩 + 非父扇区压暗聚焦」、3D「收敛常态微灯（仅悬停发光）」均已固定为默认行为，
+   //   不再提供开关（旧配置里的 FocusSubMenu3D / CleanLed3D 字段读取时被忽略）。
+
+   /// <summary>
+   /// 3D 空槽浅槽化：机械盘空槽沉到槽底并去斜角高光/裙边/投影；实体键帽空槽画成深色铣槽孔（去键裙与空槽灯珠）；
+   /// 全息空棱柱降低高度并弱化描边。关闭恢复旧版满格立体键块。默认开。
+   /// </summary>
+    public bool CleanEmpty3D { get; set; } = true;
+
+   /// <summary>
+   /// 3D 盘下立体全名铭牌与密圈文字精简：悬停动作在轮盘正下方外侧固定弹出立体全名铭牌（不遮扇区），
+   /// 同时 16/24 格密圈省略斜排小字让图标居中；关闭（默认，不勾选）回退旧版盘面文字与中心 hub 小框提示。
+   /// </summary>
+    public bool FullName3DPill { get; set; } = false;
 
    /// <summary>内圈：位置索引 → 动作 Id（null/空表示未设置）。索引 0..7 顺时针。</summary>
     public Dictionary<int, string?> Inner { get; set; } = new();
@@ -255,6 +354,12 @@ public class RadialMenuConfig
         PanelOpacity = other.PanelOpacity;
         Wheel3DStyle = other.Wheel3DStyle;
         HoloParallaxTilt = other.HoloParallaxTilt;
+        CleanEmptySlots = other.CleanEmptySlots;
+        UniformIconTile = other.UniformIconTile;
+        ShowFullNameHint = other.ShowFullNameHint;
+        WheelAnimationsEnabled = other.WheelAnimationsEnabled;
+        CleanEmpty3D = other.CleanEmpty3D;
+        FullName3DPill = other.FullName3DPill;
 
         Inner = CloneRingMap(other.Inner);
         Outer = CloneRingMap(other.Outer);

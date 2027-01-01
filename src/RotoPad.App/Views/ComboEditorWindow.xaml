@@ -4,6 +4,7 @@
         xmlns:vm="clr-namespace:RotoPad.App.ViewModels"
         xmlns:eng="clr-namespace:RotoPad.Core.Engine"
         xmlns:inf="clr-namespace:RotoPad.App.Infrastructure"
+        xmlns:controls="clr-namespace:RotoPad.App.Controls"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="组合动作编辑器" Width="1220" Height="760" MinWidth="1040" MinHeight="620"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
@@ -538,8 +539,10 @@
                                           VerticalAlignment="Center" Margin="0,0,12,0"/>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <TextBlock Text="完成后等待(ms)：" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                    <TextBox Text="{Binding SelectedNode.DelayAfter, UpdateSourceTrigger=PropertyChanged}"
-                                             Width="64" Height="26" VerticalAlignment="Center"/>
+                                    <controls:NumericUpDown Value="{Binding SelectedNode.DelayAfter, UpdateSourceTrigger=PropertyChanged}"
+                                             Width="104" VerticalAlignment="Center"
+                                             Minimum="0" Maximum="2147483647" Step="50" Kind="NonNegativeInteger"
+                                             ToolTip="步骤完成后等待的毫秒数（非负整数，0 = 不等待；步进 50）"/>
                                 </StackPanel>
                             </Grid>
                         </Border>

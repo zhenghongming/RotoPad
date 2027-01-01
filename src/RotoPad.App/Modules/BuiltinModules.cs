@@ -135,7 +135,16 @@ internal sealed class RunScriptModule : IActionModule
         }
         else if (engine == "python")
         {
-            psi = ScriptArgs.BuildPythonStartInfo(script, AppDataLocations.BaseDir);
+            try
+            {
+                psi = await ScriptArgs.BuildPythonStartInfoAsync(script, AppDataLocations.BaseDir, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                r.Outputs["ok"] = false;
+                r.Outputs["error"] = ex.Message;
+                return r;
+            }
         }
         else
         {

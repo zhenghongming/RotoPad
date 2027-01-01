@@ -48,6 +48,8 @@ public static class EngineSmokeTests
             await TestCSharpRawParam();
             await RunScriptTests.Run();
             ScriptArgsTests.Run();
+            NumericInputTests.Run();
+            NumericUpDownTests.Run();
             ScriptReferencePathTests.Run();
             ExpressionFunctionCatalogTests.Run();
             RadialMenuCapacityTests.Run();
@@ -81,6 +83,9 @@ public static class EngineSmokeTests
             ActionReferenceCleanerTests.Run();
             StyleCatalogTests.Run();
             Radial3DStyleTests.Run();
+            RadialConfigBoundsTests.Run();
+            Radial2DVisualTests.Run();
+            Radial3DVisualTests.Run();
             TextInputPolicyTests.Run();
             CSharpHighlighterTests.Run();
             P2RegressionTests.Run();

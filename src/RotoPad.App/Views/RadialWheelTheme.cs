@@ -571,6 +571,30 @@ public static class RadialWheelPaint
         double radius, double alpha)
         => Finish(CreateRadial(p, hover: true, cx, cy, radius), alpha);
 
+   /// <summary>
+   /// 「空槽退底」的空槽凹坑填充（不透明压暗色，直接画在盘底或透明区上）：暗色主题把盘色压暗约 48%（保持色相），
+   /// 浅色主题向加深的 WheelBorder 靠拢 55%（呈微灰蓝槽底）——让空槽本身就是真正暗一档的凹坑，
+   /// 相邻有动作扇区以亮色 + 抬升投影浮出（避免同色透明叠加或深色渐变外圈压黑后拉不开对比）。
+   /// </summary>
+    public static Brush CreateRecessedDiscFill(RadialWheelThemeProfile p, double cx, double cy,
+        double radius, double alpha)
+    {
+        Color border = RadialWheelDecorations.HexColor(p.WheelBorder);
+        Color target = p.IsDark
+            ? Color.FromRgb(0, 0, 0)
+            : Color.FromRgb((byte)(border.R * 0.86), (byte)(border.G * 0.86), (byte)(border.B * 0.86));
+        double blend = p.IsDark ? 0.48 : 0.55;
+
+        Color Tint(Color c)
+        {
+            double r = c.R + (target.R - c.R) * blend;
+            double g = c.G + (target.G - c.G) * blend;
+            double b = c.B + (target.B - c.B) * blend;
+            return Color.FromArgb(c.A, (byte)Math.Round(r), (byte)Math.Round(g), (byte)Math.Round(b));
+        }
+        return Finish(CreateRadial(p, hover: false, cx, cy, radius, Tint), alpha);
+    }
+
    /// <summary>扇区描边：目前恒为纯色（渐变描边在扇环上不好对齐，视觉收益也低）。</summary>
     public static SolidColorBrush CreateBorder(RadialWheelThemeProfile p)
         => RadialWheelDecorations.HexBrush(p.WheelBorder);
@@ -598,7 +622,8 @@ public static class RadialWheelPaint
         return brush;
     }
 
-    private static Brush CreateRadial(RadialWheelThemeProfile p, bool hover, double cx, double cy, double radius)
+    private static Brush CreateRadial(RadialWheelThemeProfile p, bool hover, double cx, double cy, double radius,
+        Func<Color, Color>? tint = null)
     {
         string inner = hover ? p.WheelHighlight : p.WheelBackground;
         string outer = hover ? p.WheelHighlightEnd : p.WheelBackgroundEnd;
@@ -617,6 +642,7 @@ public static class RadialWheelPaint
                 RadiusY = radius
             };
             var innerColor = RadialWheelDecorations.HexColor(inner);
+            if (tint is not null) innerColor = tint(innerColor);
             gradient.GradientStops.Add(new GradientStop(innerColor, 0.0));
 
             if (!string.IsNullOrWhiteSpace(mid))
@@ -624,18 +650,26 @@ public static class RadialWheelPaint
    // 四停靠「中心纯色区 → 中段色 → 外缘色」，
    // 还原参考设计里「大片纸心明亮、只在外圈一圈氧化变暗」的层次
                 double stop = Math.Max(0.3, Math.Min(0.85, midStop));
+                var midColor = RadialWheelDecorations.HexColor(mid);
+                if (tint is not null) midColor = tint(midColor);
                 gradient.GradientStops.Add(new GradientStop(innerColor, Math.Min(0.35, stop * 0.5)));
-                gradient.GradientStops.Add(new GradientStop(RadialWheelDecorations.HexColor(mid), stop));
-                gradient.GradientStops.Add(new GradientStop(RadialWheelDecorations.HexColor(outer), 1.0));
+                gradient.GradientStops.Add(new GradientStop(midColor, stop));
+                var outerColor = RadialWheelDecorations.HexColor(outer);
+                if (tint is not null) outerColor = tint(outerColor);
+                gradient.GradientStops.Add(new GradientStop(outerColor, 1.0));
                 return gradient;
             }
 
    // 0.45 处仍保留中心色：hub 附近保持明亮的「内盘」，之外才逐渐压暗
+            var outerStopColor = RadialWheelDecorations.HexColor(outer);
+            if (tint is not null) outerStopColor = tint(outerStopColor);
             gradient.GradientStops.Add(new GradientStop(innerColor, 0.45));
-            gradient.GradientStops.Add(new GradientStop(RadialWheelDecorations.HexColor(outer), 1.0));
+            gradient.GradientStops.Add(new GradientStop(outerStopColor, 1.0));
             return gradient;
         }
-        return new SolidColorBrush(RadialWheelDecorations.HexColor(inner));
+        var solid = RadialWheelDecorations.HexColor(inner);
+        if (tint is not null) solid = tint(solid);
+        return new SolidColorBrush(solid);
     }
 
     private static double Clamp(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
